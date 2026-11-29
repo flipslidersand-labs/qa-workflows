@@ -99,7 +99,7 @@ install → lint → build → test。lint / build / test は package.json の s
 
 | input | 既定 | 説明 |
 |---|---|---|
-| `node-version` | `20` | Node バージョン |
+| `node-version` | `22` | Node バージョン |
 | `package-manager` | `npm` | `npm` / `pnpm` / `yarn`（pnpm・yarn は corepack で有効化） |
 | `working-directory` | `.` | 実行ディレクトリ |
 | `install-command` | `""` | 依存インストール。空なら package manager から自動導出 |
@@ -204,7 +204,7 @@ output: `rollback`（true/false）、`status-code`。単体検証用に `workflo
 |---|---|---|
 | `app-dir` | `.` | アプリのディレクトリ |
 | `base-url` | `http://app:5173` | テスト対象 URL |
-| `node-version` | `20` | Node バージョン |
+| `node-version` | `22` | Node バージョン |
 
 secret: `APP_ENV`（任意）。
 
