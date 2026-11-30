@@ -64,6 +64,10 @@ clean な `pip install -e ".[dev]"` の後に ruff（`check` と `format --check
 | `run-tests` | `true` | false で lint / format のみ実行 |
 | `run-lint` | `true` | ruff を実行するか |
 | `ruff-version` | `""` | 明示指定が最優先。空なら `.pre-commit-config.yaml`（リポ直下）の ruff-pre-commit rev、無ければ最新 |
+| `type-check` | `""` | 型検査ツール。空なら実行しない。`pyright` / `mypy` 以外はエラー。Lint の後・pytest の前に同じ job で実行する |
+| `type-check-paths` | `""` | 対象パス（空白区切り）。空なら `[tool.pyright]` / `[tool.mypy]` の設定に任せる |
+| `type-check-version` | `""` | 固定版。空なら依存に入っている版（log に出る）。指定すると `pip install "<tool>==<版>"`。未導入だと失敗 |
+| `type-check-mode` | `block` | `block`=型エラーで失敗。`warn`=型エラー（終了コード1）だけ警告＋summary にして緑。設定ミス・クラッシュ・未導入は warn でも失敗 |
 | `runner` | `""` | 共通事項を参照 |
 
 torch(GPU) / JVM(Spark) など重いランタイム依存を pytest 前に要するリポは、標準の固定ステップに載らないため対象外。

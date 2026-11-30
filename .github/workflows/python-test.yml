@@ -51,6 +51,30 @@ on:
           ruff-pre-commit rev（先頭の v を除く）、それも無ければ最新
         type: string
         default: ""
+      type-check:
+        description: >-
+          型検査ツール。空なら実行しない（既定）。`pyright` または `mypy`。
+          それ以外の値はエラー。ツールは依存に入れるか type-check-version で指定する
+        type: string
+        default: ""
+      type-check-paths:
+        description: >-
+          型検査の対象パス（空白区切り・引用符は解釈されない）。
+          空なら対象を渡さず [tool.pyright] / [tool.mypy] の設定に任せる
+        type: string
+        default: ""
+      type-check-version:
+        description: >-
+          型検査ツールの固定版。空なら依存に入っている版を使う（版は log に出す）。
+          指定すると pip install "<tool>==<版>" で入れる
+        type: string
+        default: ""
+      type-check-mode:
+        description: >-
+          block（既定）は型エラーで job を落とす。warn は型エラーを警告と summary に出し
+          job は緑のまま。設定ミス・ツール未導入は warn でも失敗
+        type: string
+        default: "block"
       runner:
         description: >-
           実行 runner。未指定なら vars.GATE_RUNNER を使う
@@ -132,6 +156,45 @@ jobs:
           pip install "$RUFF_SPEC" --quiet
           ruff check .
           ruff format --check .
+
+      # 型検査(任意・既定 off)。設定ミスは warn でも落とすため、検証/導入と実行を分ける。
+      - name: Set up type checker
+        if: ${{ inputs.type-check != '' }}
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          TOOL: ${{ inputs.type-check }}
+          TOOL_VERSION: ${{ inputs.type-check-version }}
+          MODE: ${{ inputs.type-check-mode }}
+        run: |
+          set -euo pipefail
+          case "$TOOL" in pyright|mypy) ;; *) echo "::error::type-check must be pyright or mypy (got: $TOOL)"; exit 2;; esac
+          case "$MODE" in block|warn) ;; *) echo "::error::type-check-mode must be block or warn (got: $MODE)"; exit 2;; esac
+          if [ -n "$TOOL_VERSION" ]; then pip install --quiet "${TOOL}==${TOOL_VERSION}"; fi
+          command -v "$TOOL" >/dev/null || { echo "::error::$TOOL not installed: add it to the dev extras or set type-check-version"; exit 2; }
+          "$TOOL" --version
+
+      - name: Type check
+        if: ${{ inputs.type-check != '' }}
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          TOOL: ${{ inputs.type-check }}
+          MODE: ${{ inputs.type-check-mode }}
+          PATHS: ${{ inputs.type-check-paths }}
+        run: |
+          # 既定シェルは bash -e。rc を自分で見るため -e を明示的に外す
+          set +e
+          set -uo pipefail
+          read -r -a PATH_ARR <<< "$PATHS"
+          # 空配列でも set -u で落ちない書き方(古い bash 対策)
+          "$TOOL" ${PATH_ARR[@]+"${PATH_ARR[@]}"}
+          rc=$?
+          # 型エラー(rc=1)だけを warn で許容する。rc>=2 (設定ミス・クラッシュ) は常に失敗
+          if [ "$rc" -eq 1 ] && [ "$MODE" = "warn" ]; then
+            echo "::warning title=type-check::type errors found ($TOOL, warn mode)"
+            echo "### type-check: 型エラーあり (warn モード・job は緑)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit "$rc"
 
       - name: Run tests
         if: ${{ inputs.run-tests }}
