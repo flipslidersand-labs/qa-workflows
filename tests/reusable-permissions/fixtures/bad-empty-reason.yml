@@ -1,0 +1,8 @@
+name: x
+on:
+  workflow_call:
+jobs:
+  a:
+    permissions: {}  # allow-permissions:
+    runs-on: x
+    steps: []

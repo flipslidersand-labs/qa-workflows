@@ -16,8 +16,9 @@ jobs:
 
 - **runner**: `runner` input は既定で空。空なら `vars.GATE_RUNNER` を reusable 側で参照する（既定値なし。未設定ならエラー。public はリポ変数が必須）。
   caller の `with:` で `vars` を参照すると workflow 解決に失敗するため、caller は `runner` を通常渡さない。
-- **permissions**: reusable 側は job-level permissions を持たない workflow が多い（caller の権限を上書きして
-  `startup_failure` になる事故の再発防止）。必要な permissions は README の各節を参照し、caller で明示する。
+- **permissions**: reusable 側は permissions を持たない（caller の権限を上書きして
+  `startup_failure` になる事故の再発防止）。lint.yml が `scripts/check-reusable-permissions.py` で機械的に検査し、
+  置くと落ちる（例外は行末 `# allow-permissions: 理由`）。必要な permissions は下の表を参照し、caller で明示する。
 - **timeout-minutes**: 全 reusable の job に `timeout-minutes: ${{ inputs.timeout-minutes }}` を設定済み（number、workflow ごとの既定値。
   暴走 job が共有 runner を長時間占有するのを防ぐ）。caller は通常渡さない。既定より長い job を持つ caller のみ `with: timeout-minutes: 60` のように上書きする。
   既定値: rust-test 45 / go-test・python-test・node-test・pre-deploy・e2e-playwright 30 / api-e2e 20 / gitleaks・trivy-scan・ai-review・dep-policy 15 / その他 10。
@@ -275,12 +276,12 @@ caller は `contents: read` を宣言し、`pull_request` の types に `edited`
 | `python-test` | `pull-requests: write`（同上） | 必須 input なし。`coverage-threshold` / `working-directory` | `test-python` | 同上 |
 | `rust-test` | `pull-requests: write`（同上） | 必須 input なし。`coverage-threshold` / `test-args` | `test-rust` | 同上 |
 | `node-test` | なし | 必須 input なし。`package-manager` / `test-script` | `test-node` | PR コメント投稿なし（実装に `github-script` 無し） |
-| `ai-review` | `pull-requests: write` と `id-token: write` | 必須 input なし。リポ変数 `WIF_PROVIDER` 等 | `ai-review` | reusable 側の job に同じ permissions を宣言済み。`WIF_PROVIDER` 未設定なら認証 skip |
-| `reviewdog-go` / `-python` / `-rust` | 要確認（`github-pr-review` reporter でインラインコメントを付けるため `pull-requests: write` が必要と推測。実装に permissions 記載なし） | 必須 input なし。`fail-on-error` | `reviewdog-go` / `reviewdog-python` / `reviewdog-rust` | 言語がジョブ名に入っているため規約どおり |
+| `ai-review` | `pull-requests: write` と `id-token: write` | 必須 input なし。リポ変数 `WIF_PROVIDER` 等 | `ai-review` | reusable 側は permissions を持たない（`ai-review.yml` 冒頭コメント。#10 / #8）ため、caller が必ず宣言する。`WIF_PROVIDER` 未設定なら認証 skip |
+| `reviewdog-go` / `-python` / `-rust` | `pull-requests: write` と `contents: read`（3 本とも `reporter: github-pr-review` + `GITHUB_TOKEN` でインラインコメントを付ける。reusable に permissions 記載なし。実 caller の forge-dev は `contents: read` / `pull-requests: write` / `checks: write` を宣言して動作。`checks: write` が必須かは未検証） | 必須 input なし。`fail-on-error` | `reviewdog-go` / `reviewdog-python` / `reviewdog-rust` | 言語がジョブ名に入っているため規約どおり |
 | `gitleaks` | `contents: read`（冒頭コメントで明記） | 必須 input なし | `gitleaks` | 必須 check に使われる（ADR-006） |
 | `no-ai-artifacts` | `contents: read`（冒頭コメントで明記） | 必須 input なし。`forbidden-pattern` | `no-ai-artifacts` | |
 | `trivy-scan` | 追加なし。SARIF を Code Scanning に上げる場合のみ `security-events: write` | 必須 input なし。`scan-image` + `image-ref` | `trivy` | SARIF 手順は未宣言でも soft-fail（冒頭コメント） |
-| `dep-policy` | 要確認（実装に permissions 記載なし。checkout のみのため `contents: read` で足りると推測） | 必須 input なし。`fail-on-drift` / `policy-ref` | `dep-policy` | caller 直下に `dep-policy.yaml` が無ければ skip |
+| `dep-policy` | `contents: read`（実装は checkout 2 回・pyyaml の pip install・同梱スクリプトの実行のみで、GitHub API 呼び出しなし。読んだ範囲での判断で、権限不足を再現して確かめてはいない） | 必須 input なし。`fail-on-drift` / `policy-ref` | `dep-policy` | caller 直下に `dep-policy.yaml` が無ければ skip |
 | `pre-deploy` | 要確認（permissions 記載なし。checkout のみ） | 必須 input なし。`audit-type` / `migration-command` | `pre-deploy` | 内部 job は `build` / `dependency-audit` / `migration-dry-run` |
 | `smoke-test` | 要確認（permissions 記載なし） | `service-url`（**必須**） | `smoke-test` | output `rollback` / `status-code` |
 | `e2e-playwright` | 要確認（permissions 記載なし） | 必須 input なし。`app-dir` / `base-url` | `e2e-playwright` | secret `APP_ENV`（任意） |
