@@ -43,6 +43,13 @@ jobs:
           bash tests/check-or-true/run.sh
           bash scripts/check-or-true.sh
 
+      # reusable に permissions を置くと caller の権限を上書きし org 全体が startup_failure になる(2026-09-06)。
+      # 置かない規約を機械で守る。例外は行末 `# allow-permissions: 理由`。
+      - name: Check reusable workflows declare no permissions
+        run: |
+          bash tests/reusable-permissions/run.sh
+          python3 scripts/check-reusable-permissions.py .github/workflows/*.yml
+
       # smoke-test.yml の workflow_call / workflow_dispatch の inputs 二重定義のドリフト検出（#89）。
       - name: Smoke-test inputs drift check
         run: bash tests/smoke-inputs/run.sh
