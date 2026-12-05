@@ -1,7 +1,8 @@
 # zizmor 1.31.1 の限定 audit 設定 (#116)。実行: scripts/run-zizmor.sh
-# 方針: dangerous-triggers / excessive-permissions / artipacked / cache-poisoning の 4 つだけを見る。
+# 方針: dangerous-triggers / excessive-permissions / artipacked / cache-poisoning / unpinned-uses の 5 つを見る。
 # zizmor には「この audit だけ有効」の指定が無いため、他は disable で落とす(バージョン固定なので audit の増減は起きない)。
-#   - unpinned-uses: 公式 action のタグ固定をどう扱うか未決(ADR-007 は reusable の SHA 固定のみ)。決まるまで外す。
+#   - unpinned-uses は有効(P7)。参照の方針は rules.unpinned-uses.config.policies に書く: gitleaks の reusable だけ SHA 固定(ADR-007)、
+#     qa-workflows のその他の reusable は @main(repo-compass#140 の決定 C)、公式 actions/* はタグ可、第三者 action は SHA 固定。
 #   - template-injection: 検出元が inputs.*(呼び出し元が渡す値)ばかりで雑音。zizmor は github.event.* だけに絞れないため
 #     いったん外す(qa-workflows の github.event.* 展開は現状 0 箇所)。
 #   - 上記以外: 今回の対象外(採否は dev-tools-ops#147 の判定どおり)。
@@ -60,7 +61,14 @@ rules:
   unpinned-images:
     disable: true
   unpinned-uses:
-    disable: true
+    config:
+      policies:
+        # gitleaks だけ SHA 固定を強制(ADR-007)。それ以外の qa-workflows の reusable は @main(repo-compass#140 の決定 C)
+        "flipslidersand-labs/qa-workflows/.github/workflows/gitleaks.yml": hash-pin
+        "flipslidersand-labs/qa-workflows/*": ref-pin
+        # GitHub 公式 action はタグ参照を許す(Dependabot がタグを更新する)。第三者 action は SHA 固定
+        "actions/*": ref-pin
+        "*": hash-pin
   unredacted-secrets:
     disable: true
   unsound-condition:

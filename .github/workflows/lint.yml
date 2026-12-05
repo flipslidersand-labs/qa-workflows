@@ -58,8 +58,8 @@ jobs:
       - name: Type-check step behavior
         run: bash tests/type-check/run.sh
 
-  # zizmor の限定 audit(zizmor.yml: dangerous-triggers / excessive-permissions / artipacked / cache-poisoning)(#116)。
-  # --offline で約 0.1 秒。pip の ==バージョン固定で導入する(unpinned-uses 方針が決まるまで他の audit は外す)。
+  # zizmor の限定 audit(zizmor.yml: dangerous-triggers / excessive-permissions / artipacked / cache-poisoning / unpinned-uses)(#116)。
+  # --offline で約 0.1 秒。pip の ==バージョン固定で導入する(上記以外の audit は外す)。
   zizmor:
     runs-on: ${{ vars.GATE_RUNNER }}
     env:
@@ -76,6 +76,10 @@ jobs:
 
       - name: Run zizmor (limited audits)
         run: bash scripts/run-zizmor.sh
+
+      # unpinned-uses の policy(gitleaks は SHA 固定・他の reusable は @main・第三者は SHA 固定)が効き続けるかの回帰テスト
+      - name: Zizmor policy test
+        run: bash tests/zizmor-policy/run.sh
 
   # dependabot 自動マージの判定(全チェック成功のゲート)の回帰テスト(#106)。
   # 判定本体は dependabot-auto-merge-minor.yml から取り出して固定データで検査する。
