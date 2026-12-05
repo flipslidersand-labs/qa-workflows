@@ -13,7 +13,7 @@ on:
         default: "http://app:5173"
       node-version:
         type: string
-        default: "20"
+        default: "22"
       timeout-minutes:
         description: >-
           job の最大実行時間（分）。超過すると job をキャンセルする
