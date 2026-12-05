@@ -6,10 +6,12 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 command -v zizmor >/dev/null 2>&1 || { echo "skip: zizmor が無い"; exit 0; }
-out="$(zizmor --offline --no-progress --config "$ROOT/zizmor.yml" --format plain -q "$ROOT/tests/zizmor-policy/fixture/.github/workflows" 2>&1)"
+out="$(zizmor --offline --no-progress --color never --config "$ROOT/zizmor.yml" --format plain -q "$ROOT/tests/zizmor-policy/fixture/.github/workflows" 2>&1)"
 # 他の audit(artipacked など)の指摘に同じ行が文脈で出るので、unpinned-uses の指摘ブロックだけを見る
 out="$(printf '%s\n' "$out" | awk '/^(error|warning|note|info)\[/{p=($0 ~ /unpinned-uses/)} p')"
 fail=0
+# 出力が空(色の制御文字などで見出しが拾えない)と、「通る」側のケースが空振りで通ってしまう。検出が 0 件なら失敗にする
+if [ -z "$out" ]; then echo "FAIL unpinned-uses の指摘が 1 件も取れない(出力の形式が変わった?)"; exit 1; fi
 chk() { # 名前 検索語 期待(yes/no)
   if printf '%s\n' "$out" | grep -qF -- "$2"; then got=yes; else got=no; fi
   if [ "$got" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (検出=$got 期待=$3)"; fail=1; fi
