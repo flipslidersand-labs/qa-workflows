@@ -81,6 +81,40 @@ jobs:
       - name: Zizmor policy test
         run: bash tests/zizmor-policy/run.sh
 
+  # 入力ファイルゲート(composite action input-gate / input-gate-warn)の判定テストと、
+  # action.yml が実際に呼べる(構文・output の受け渡し)ことの確認。
+  input-gate-test:
+    runs-on: ${{ vars.GATE_RUNNER }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Gate judgement (temporary git repos)
+        run: bash tests/input-gate/run.sh
+
+      # 実呼び出し。この PR/push は本ファイルや action を変えうるため pattern は常に一致する側に倒し、
+      # output が取れて true/false のどちらかであることだけを見る。
+      - name: Call the action
+        id: gate
+        uses: ./.github/actions/input-gate
+        with:
+          input-pattern: '^\.github/actions/input-gate'
+          title: input-gate-selftest
+
+      - name: Check output
+        env:
+          ENFORCE: ${{ steps.gate.outputs.enforce }}
+        run: |
+          case "$ENFORCE" in true|false) echo "enforce=$ENFORCE" ;; *) echo "::error::enforce output が取れない: '$ENFORCE'"; exit 1 ;; esac
+
+      - name: Call the warn action (not failing)
+        uses: ./.github/actions/input-gate-warn
+        with:
+          enforce: ${{ steps.gate.outputs.enforce }}
+          scan-outcome: success
+          title: input-gate-selftest
+
   # dependabot 自動マージの判定(全チェック成功のゲート)の回帰テスト(#106)。
   # 判定本体は dependabot-auto-merge-minor.yml から取り出して固定データで検査する。
   # jq は runner に無い場合がある(DS1)ため、SHA256 固定で取得する(ADR-007 と同じ流儀)。

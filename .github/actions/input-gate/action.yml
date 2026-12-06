@@ -1,0 +1,35 @@
+name: input-gate
+description: >-
+  依存スキャンを「その PR が入力ファイルを変えた時だけ」失敗扱いにするための判定。
+  enforce=true なら失敗扱い、false なら警告に落とす(スキャン step に continue-on-error を付ける)。
+  PR 以外(push / schedule / workflow_dispatch)は常に enforce=true。差分が取れない時も true(fail-closed)。
+
+inputs:
+  input-pattern:
+    description: >-
+      入力ファイルを表す拡張正規表現(grep -E)。変更ファイルのパス(リポルート相対)に対して
+      行単位で照合する。例 '(^|/)Cargo\.(toml|lock)$|^\.github/workflows/audit\.yml$'。
+      自分自身の workflow ファイルも含めること(ゲート自体の変更を PR で必ず検査する)
+    required: true
+  title:
+    description: 警告に出すスキャン名(例 audit)
+    required: false
+    default: gate
+
+outputs:
+  enforce:
+    description: "'true' なら失敗扱い、'false' なら警告に落とす"
+    value: ${{ steps.decide.outputs.enforce }}
+
+runs:
+  using: composite
+  steps:
+    # 呼び出し側の checkout は fetch-depth: 2 が必要(PR の merge commit と base の差分を見る)
+    - name: Decide enforcement
+      id: decide
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        PATTERN: ${{ inputs.input-pattern }}
+        TITLE: ${{ inputs.title }}
+      run: bash "${{ github.action_path }}/gate.sh"
