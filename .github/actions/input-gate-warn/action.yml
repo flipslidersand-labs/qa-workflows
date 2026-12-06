@@ -1,0 +1,31 @@
+name: input-gate-warn
+description: >-
+  input-gate が enforce=false で、スキャン step が失敗していた時だけ、警告と step summary を出す
+  (job は緑のまま)。スキャン step には id と continue-on-error を付けておく。
+
+inputs:
+  enforce:
+    description: input-gate の enforce 出力
+    required: true
+  scan-outcome:
+    description: スキャン step の outcome(steps.<id>.outcome)
+    required: true
+  title:
+    description: スキャン名(警告の見出し)
+    required: true
+  default-branch:
+    description: 検知する default ブランチ名(警告文に出す)
+    required: false
+    default: main
+
+runs:
+  using: composite
+  steps:
+    - name: Warn (not enforced)
+      shell: bash
+      env:
+        ENFORCE: ${{ inputs.enforce }}
+        OUTCOME: ${{ inputs.scan-outcome }}
+        TITLE: ${{ inputs.title }}
+        BRANCH: ${{ inputs.default-branch }}
+      run: bash "${{ github.action_path }}/warn.sh"

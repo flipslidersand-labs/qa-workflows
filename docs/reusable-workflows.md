@@ -265,6 +265,54 @@ PR タイトルを Conventional Commits 形式 (`<type>(<scope>)?(!)?: <subject>
 
 caller は `contents: read` を宣言し、`pull_request` の types に `edited` を含める。job 名は `pr-title-check`（check 名: `<caller job 名> / pr-title-check`）。
 
+## 部品(composite action)
+
+workflow ではなく **step 単位**で呼ぶ共通部品。`.github/actions/<name>` に置き、caller の job の中から `uses:` で呼ぶ
+(job を包めないもの=スキャン本体が repo ごとに違うものに使う)。参照は reusable と同じく `@main`(ゲート判定は SHA 固定の対象外。zizmor policy は `qa-workflows/*: ref-pin`)。
+
+### input-gate / input-gate-warn
+
+依存スキャン(cargo audit・govulncheck・pip-audit など)を「**その PR が入力ファイルを変えた時だけ**」失敗扱いにする。
+新規の脆弱性は外部要因で、入力を触っていない PR を止めない。main への push・週次 schedule・手動は常に失敗扱いにして、そこで検知する(原則: PR を止めるのは、その PR の変更で起きた問題だけ)。
+
+| action | input | 出力・動作 |
+|---|---|---|
+| `input-gate` | `input-pattern`(**必須**。入力ファイルの `grep -E` 正規表現。**自分の workflow ファイルも含める**) / `title`(`gate`) | `enforce`(`true` / `false`)。PR 以外・差分取得失敗・pattern 空は `true`(fail-closed) |
+| `input-gate-warn` | `enforce`・`scan-outcome`・`title`(**必須**) / `default-branch`(`main`) | `enforce != true` かつスキャンが `failure` の時だけ `::warning` と step summary を出す |
+
+caller の条件: checkout は `fetch-depth: 2`(PR の merge commit と base の差分を見る)。スキャン step には `id` と `continue-on-error` を付ける。
+
+```yaml
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * 1"   # 週次。失敗した schedule run が検知の通知になる
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ${{ vars.GATE_RUNNER }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 2, persist-credentials: false }
+      - id: gate
+        uses: flipslidersand-labs/qa-workflows/.github/actions/input-gate@main
+        with:
+          input-pattern: '(^|/)Cargo\.(toml|lock)$|^\.github/workflows/audit\.yml$'
+          title: audit
+      - id: scan
+        continue-on-error: ${{ steps.gate.outputs.enforce != 'true' }}
+        run: cargo audit
+      - uses: flipslidersand-labs/qa-workflows/.github/actions/input-gate-warn@main
+        with:
+          enforce: ${{ steps.gate.outputs.enforce }}
+          scan-outcome: ${{ steps.scan.outcome }}
+          title: audit
+```
+
+テスト: `tests/input-gate/run.sh`(一時 git repo で判定・fail-closed・警告を検査。lint.yml の `input-gate-test`)。
+
 ## caller 早見表
 
 各 `.github/workflows/*.yml` の実装（冒頭コメント・job の `permissions`・`github-script` / コメント投稿・`id-token` 利用）から作成。YAML と食い違えば YAML が正。
