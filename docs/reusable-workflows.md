@@ -306,7 +306,7 @@ required check 名は `<caller job id> / <reusable 内部 job id>` になる（�
 
 ## バージョン固定と参照方法
 
-caller が reusable をどの ref で参照するかの方針（#85）。repo-compass の ADR-035 に従う（repo-compass は private リポのため、ここではリポ名と ADR 番号のみ記す）。
+caller が reusable をどの ref で参照するかの方針（#85）。org の設計判断 ADR-035（2026-12-06、Draft）に従う。決定の要点と、#85 の移動タグ案を採らなかった理由は #85 のコメントに記録した。
 **この節は方針の記述のみ**で、caller の移行は含まない。
 
 ### 方針（ADR-035）
@@ -332,7 +332,7 @@ caller が reusable をどの ref で参照するかの方針（#85）。repo-co
 
 - squash 前の feature ブランチの SHA を pin しない。squash merge 後にブランチを消すと、その SHA は到達不能になりうる（#77 の audit が検出）。
   pin するのは main に入ったコミットにする。
-- SHA 固定は更新が自動で届かない。固定した SHA は main から遅れていくため、定期的に更新する。
+- SHA 固定は更新が自動で届かない。gitleaks reusable を変えたときは、caller の SHA を手で更新する（自動で追従する仕組みは未整備）。
 
 ## 呼び出せない workflow
 
