@@ -1,0 +1,43 @@
+name: reusable-smoke-self
+
+# qa-workflows 自身が test 系 reusable を最小サンプル(tests/smoke/<lang>/)に対して呼ぶ (#90)。
+# PR 時に reusable が実際に動くことを確認し、実行時不具合を caller に波及する前に検知する。
+# runner は reusable 側の vars.GATE_RUNNER に従う（caller では指定しない, ADR-010）。
+# coverage コメントは pull-requests: write が要るが continue-on-error のため、
+# 最小権限(contents: read)のまま走らせる（コメントは投稿されなくてよい）。
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    uses: ./.github/workflows/python-test.yml
+    with:
+      working-directory: tests/smoke/python
+      test-path: "."
+      install-command: pip install --quiet pytest pytest-cov
+      coverage-threshold: 0
+
+  go:
+    uses: ./.github/workflows/go-test.yml
+    with:
+      working-directory: tests/smoke/go
+      # -race は cgo/gcc を要するため外す（smoke の目的は reusable の配線確認）
+      test-flags: "-timeout 60s"
+      coverage-threshold: 0
+
+  node:
+    uses: ./.github/workflows/node-test.yml
+    with:
+      working-directory: tests/smoke/node
+
+  rust:
+    uses: ./.github/workflows/rust-test.yml
+    with:
+      working-directory: tests/smoke/rust
+      run-coverage: false
