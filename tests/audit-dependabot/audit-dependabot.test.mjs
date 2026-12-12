@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   extractDependabotUses,
   judgeDependabotCaller,
+  detectSelfAutoMerge,
 } from "../../scripts/audit-dependabot.mjs";
 
 const OLD = "5f38244" + "0".repeat(33);
@@ -81,4 +82,20 @@ test("SHA が 404 は unreachable に分け stale にしない / API 例外は u
   assert.deepEqual(r.unknown, [{ role: "promoter", ref: NEW }]);
   assert.deepEqual(r.stale, []);
   assert.equal(r.ok, false);
+});
+
+test("detectSelfAutoMerge: 自前の gh --auto / enablePullRequestAutoMerge を検出、コメント行は除外", () => {
+  const c = [
+    "      - run: gh pr merge --auto --squash \"$URL\"",
+    "        # gh pr merge --auto in comment",
+    "          // enablePullRequestAutoMerge in comment",
+    "            mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }",
+    "      - run: gh pr merge \"$URL\" --squash",
+    `    uses: ${W}/dependabot-auto-merge.yml@main`,
+  ].join("\n");
+  assert.deepEqual(detectSelfAutoMerge(c), [
+    { line: 1, kind: "gh-pr-merge-auto" },
+    { line: 4, kind: "enablePullRequestAutoMerge" },
+  ]);
+  assert.deepEqual(detectSelfAutoMerge(undefined), []);
 });
