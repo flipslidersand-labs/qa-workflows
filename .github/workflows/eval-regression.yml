@@ -22,7 +22,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
+          # self-hosted では pip キャッシュを使わない(python-test.yml と同じ。#59 で 5.2GB を毎回 restore/save していた)
+          cache: ${{ runner.environment == 'github-hosted' && 'pip' || '' }}
 
       - name: Install qa-platform
         run: pip install -e . --quiet
