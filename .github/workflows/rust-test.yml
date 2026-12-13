@@ -81,6 +81,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # 同じホストの runner が ~/.cargo と ~/.rustup を共有すると、別の job の
+      # rustup の入れ直しや toolchain の更新で、ビルド中の rustc や rustup が消える
+      # (cargo: command not found / No such file / Text file busy)。runner ごとの
+      # 作業ディレクトリ(_work)の下に分け、rustup もそこに入れる（#150）
+      - name: Isolate CARGO_HOME / RUSTUP_HOME per runner
+        shell: bash
+        run: |
+          base="$(dirname "$RUNNER_WORKSPACE")/.rust-home"
+          export CARGO_HOME="$base/cargo" RUSTUP_HOME="$base/rustup"
+          if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
+            curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs \
+              | sh -s -- --default-toolchain none --no-modify-path -y
+          fi
+          echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
+          echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: ${{ inputs.rust-version }}
