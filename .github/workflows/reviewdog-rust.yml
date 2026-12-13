@@ -52,6 +52,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: ${{ inputs.working-directory }}
+          # 同じホストの runner が共有する ~/.cargo/bin を復元・後始末で触らない（#150）
+          cache-bin: false
 
       # reviewdog/action-clippy は存在しない（#774 実装時の誤り）。
       # 実在する giraffate/clippy-action（reviewdog 連携済み）を使う
