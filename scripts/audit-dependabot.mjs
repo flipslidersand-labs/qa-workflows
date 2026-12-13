@@ -51,3 +51,26 @@ export function judgeDependabotCaller({ uses }, fetchBaseStatus) {
   res.ok = !res.missing.length && !res.stale.length && !res.unknown.length;
   return res;
 }
+
+const SELF_AUTO_RE = [
+  { kind: "enablePullRequestAutoMerge", re: /\benablePullRequestAutoMerge\b/ },
+  { kind: "gh-pr-merge-auto", re: /\bgh\s+pr\s+merge\b[^\n]*--auto\b/ },
+];
+
+/**
+ * reusable を使わず自前の github-script / gh で auto-merge を有効化するコピーの検出(#107 追記)。
+ * レポート専用の純関数。workflow 本文を受け、コメント行(YAML `#`・JS `//`)を除いた
+ * ヒットを { line, kind } で返す。qa-workflows の reusable を uses する行自体は対象にならない。
+ */
+export function detectSelfAutoMerge(content) {
+  const out = [];
+  const lines = String(content ?? "").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const text = lines[i];
+    if (/^\s*(#|\/\/)/.test(text)) continue;
+    for (const { kind, re } of SELF_AUTO_RE) {
+      if (re.test(text)) out.push({ line: i + 1, kind });
+    }
+  }
+  return out;
+}
