@@ -1,0 +1,17 @@
+name: no-ai-artifacts-self
+
+# qa-workflows 自身が no-ai-artifacts reusable を呼ぶ (dogfooding, #115)。
+# runner は reusable 側の vars.GATE_RUNNER に従う（caller では指定しない）。
+# check 名: `no-ai-artifacts / No AI work artifacts`（job id = no-ai-artifacts）
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  no-ai-artifacts:
+    uses: ./.github/workflows/no-ai-artifacts.yml
