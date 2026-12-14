@@ -50,7 +50,7 @@ fi
 sh_old() { old "$1"; }
 chk python-test.yml '> "$RUNNER_TEMP/pytest-args.bin"'
 # workflow と同じく bash -e・一時ファイル経由(shlex の失敗で step が落ちる)
-sh_new() { (cd "$TMPD" && PYTEST_ARGS="$1" RUNNER_TEMP="$TMPD" bash -e -c 'python3 -c '"'"'import os,shlex,sys; sys.stdout.write("\0".join(shlex.split(os.environ["PYTEST_ARGS"])))'"'"' > "$RUNNER_TEMP/pytest-args.bin"; mapfile -d "" -t ARR < "$RUNNER_TEMP/pytest-args.bin"; show() { printf "<%s>" "$@"; echo; }; show pre ${ARR[@]+"${ARR[@]}"} post' 2>/dev/null); }
+sh_new() { (cd "$TMPD" && PYTEST_ARGS="$1" RUNNER_TEMP="$TMPD" bash -e -c 'python3 -c '"'"'import os,shlex,sys; sys.stdout.write("".join(a + "\0" for a in shlex.split(os.environ["PYTEST_ARGS"])))'"'"' > "$RUNNER_TEMP/pytest-args.bin"; mapfile -d "" -t ARR < "$RUNNER_TEMP/pytest-args.bin"; show() { printf "<%s>" "$@"; echo; }; show pre ${ARR[@]+"${ARR[@]}"} post' 2>/dev/null); }
 same_sh() {
   o="$(sh_old "$2")"; n="$(sh_new "$2")"
   if [ "$o" = "$n" ]; then echo "ok   shlex same  $1: $n"; else echo "FAIL shlex $1: old=$o new=$n"; fail=1; fi
@@ -59,6 +59,7 @@ same_sh k-and '-k "a and b"'
 same_sh m-single "-m 'not integration'"
 same_sh empty ""
 same_sh multi-cov "--cov=a --cov=b"
+same_sh empty-arg '-k ""'
 same_sh plugin "-p no:asyncio"
 n="$(sh_new '*.txt')"
 if [ "$n" = "<pre><*.txt><post>" ]; then echo "ok   shlex no-glob: $n"; else echo "FAIL shlex glob: $n"; fail=1; fi
