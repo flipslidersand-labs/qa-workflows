@@ -202,11 +202,13 @@ jobs:
         env:
           COVERAGE_THRESHOLD: ${{ inputs.coverage-threshold }}
           TEST_PATH: ${{ inputs.test-path }}
+          PYTEST_ARGS: ${{ inputs.pytest-args }}
         run: |
           # test-path は空白区切りで分割 (引用符は解釈しない) (#83)
           read -r -a TEST_PATH_ARR <<< "$TEST_PATH"
-          # pytest-args は引用符入り (-k "not gpu") の caller があるため据え置き (#83)
-          pytest "${TEST_PATH_ARR[@]}" ${{ inputs.pytest-args }} \
+          # pytest-args は shlex で分割 (引用符は解釈。$ 展開・コマンド置換・glob はしない) (#83)
+          mapfile -d '' -t PYTEST_ARR < <(python -c 'import os,shlex,sys; sys.stdout.write("\0".join(shlex.split(os.environ["PYTEST_ARGS"])))')
+          pytest "${TEST_PATH_ARR[@]}" ${PYTEST_ARR[@]+"${PYTEST_ARR[@]}"} \
             --cov=. \
             --cov-report=term-missing \
             --cov-report=xml:coverage.xml \

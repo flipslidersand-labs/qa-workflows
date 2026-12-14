@@ -61,7 +61,7 @@ clean な `pip install -e ".[dev]"` の後に ruff（`check` と `format --check
 | `install-extras` | `dev` | pip extras |
 | `install-command` | `""` | 依存インストールを置換（例: pyproject 無しで `requirements.txt` を使う場合） |
 | `pre-install` | `""` | pip install 前に実行するコマンド（例: torch CPU index の先入れ） |
-| `pytest-args` | `""` | pytest への追加引数（例: `-k "not gpu"`）。**据え置き**: 現状は shell が引用符を解釈する（引用符入りの caller があるため #83） |
+| `pytest-args` | `""` | pytest への追加引数（例: `-k "not gpu"`）。env 経由で shlex 分割する（引用符は解釈される。glob・`$` 展開・コマンド置換はされない #83） |
 | `run-tests` | `true` | false で lint / format のみ実行 |
 | `run-lint` | `true` | ruff を実行するか |
 | `ruff-version` | `""` | 明示指定が最優先。空なら `.pre-commit-config.yaml`（リポ直下）の ruff-pre-commit rev、無ければ最新 |
