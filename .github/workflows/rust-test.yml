@@ -69,7 +69,7 @@ on:
         default: 45
     secrets:
       token:
-        description: GitHub token（必要な場合）
+        description: 未使用・非推奨（互換のため宣言だけ残す。PR コメントは github.token を使う）
         required: false
 
 jobs:
@@ -180,42 +180,30 @@ jobs:
           path: ${{ inputs.working-directory }}/lcov.info
           retention-days: 7
 
+      - name: Compute coverage percentage
+        id: cov
+        if: ${{ always() && inputs.run-coverage && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          if [ ! -f lcov.info ]; then
+            echo 'error=lcov.info の読み込みに失敗しました: ファイルが無い' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          pct="$(awk -F: '/^LH:/{lh+=$2} /^LF:/{lf+=$2} END{if (lf>0) printf "%.1f", lh/lf*100}' lcov.info)"
+          if [ -z "$pct" ]; then
+            echo 'error=lcov.info の読み込みに失敗しました: lcov.info に LF レコードが無い' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "pct=$pct" >> "$GITHUB_OUTPUT"
+
       - name: PR coverage comment
         if: ${{ always() && inputs.run-coverage && github.event_name == 'pull_request' }}
         continue-on-error: true
-        uses: actions/github-script@v9
-        env:
-          WORKING_DIRECTORY: ${{ inputs.working-directory }}
-          COVERAGE_THRESHOLD: ${{ inputs.coverage-threshold }}
+        uses: flipslidersand-labs/qa-workflows/.github/actions/coverage-comment@main
         with:
-          script: |
-            const fs = require('fs');
-            const path = require('path');
-            const lcov = path.join(process.env.WORKING_DIRECTORY, 'lcov.info');
-            const MARKER = '<!-- qa-workflows-coverage-comment -->';
-            let body;
-            try {
-              const text = fs.readFileSync(lcov, 'utf8');
-              let lh = 0, lf = 0;
-              for (const line of text.split('\n')) {
-                if (line.startsWith('LH:')) lh += parseInt(line.slice(3), 10) || 0;
-                if (line.startsWith('LF:')) lf += parseInt(line.slice(3), 10) || 0;
-              }
-              if (lf === 0) throw new Error('lcov.info に LF レコードが無い');
-              const pct = ((lh / lf) * 100).toFixed(1);
-              const threshold = Number(process.env.COVERAGE_THRESHOLD);
-              const status = Number(pct) >= threshold ? '✅' : '❌';
-              body = MARKER + '\n### 📊 Rust coverage: **' + pct + '%** ' + status +
-                '\n\n閾値: ' + threshold + '% | working-directory: `' + process.env.WORKING_DIRECTORY + '`';
-            } catch (e) {
-              body = MARKER + '\n### 📊 Rust coverage\nlcov.info の読み込みに失敗しました: ' + e.message;
-            }
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
-            });
-            const existing = comments.find(c => c.body && c.body.includes(MARKER));
-            if (existing) {
-              await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body });
-            } else {
-              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body });
-            }
+          language: Rust
+          pct: ${{ steps.cov.outputs.pct }}
+          threshold: ${{ inputs.coverage-threshold }}
+          working-directory: ${{ inputs.working-directory }}
+          error: ${{ steps.cov.outputs.error }}

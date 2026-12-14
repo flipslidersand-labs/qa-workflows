@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# .github/actions/coverage-comment の lib.js (本文生成・marker 検索・update/create) を node で検査する。
+# あわせて 3 つの reusable が composite action を @main で参照し、github-script を直に持たないことを確認する。
+set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+ACT="$ROOT/.github/actions/coverage-comment"
+WF="$ROOT/.github/workflows"
+fail=0
+ok() { echo "ok   $1"; }
+ng() { echo "FAIL $1"; fail=1; }
+
+if ! command -v node >/dev/null 2>&1; then echo "node が無い"; exit 1; fi
+
+out="$(ACT="$ACT" node -e '
+const lib = require(process.env.ACT + "/lib.js");
+const assert = require("assert");
+const M = "<!-- qa-workflows-coverage-comment -->";
+const t = (name, fn) => { try { fn(); console.log("ok   " + name); } catch (e) { console.log("FAIL " + name + ": " + e.message); process.exitCode = 1; } };
+const ta = async (name, fn) => { try { await fn(); console.log("ok   " + name); } catch (e) { console.log("FAIL " + name + ": " + e.message); process.exitCode = 1; } };
+
+t("marker 定数", () => assert.strictEqual(lib.MARKER, M));
+t("pass: 閾値以上は ✅", () => {
+  const b = lib.buildBody({ language: "Go", pct: "85.0", threshold: "80", workingDirectory: "." });
+  assert.ok(b.startsWith(M + "\n"));
+  assert.ok(b.includes("### 📊 Go coverage: **85.0%** ✅"));
+  assert.ok(b.includes("閾値: 80% | working-directory: `.`"));
+});
+t("fail: 閾値未満は ❌", () => {
+  const b = lib.buildBody({ language: "Python", pct: "79.9", threshold: "80", workingDirectory: "src" });
+  assert.ok(b.includes("**79.9%** ❌"));
+});
+t("境界: 閾値ちょうどは ✅", () => {
+  assert.ok(lib.buildBody({ language: "Rust", pct: "80.0", threshold: "80", workingDirectory: "." }).includes("✅"));
+});
+t("pct 空 + error: 失敗理由を出す", () => {
+  const b = lib.buildBody({ language: "Rust", pct: "", threshold: "80", workingDirectory: ".", error: "lcov.info の読み込みに失敗しました: x" });
+  assert.ok(b.startsWith(M));
+  assert.ok(b.includes("### 📊 Rust coverage\nlcov.info の読み込みに失敗しました: x"));
+  assert.ok(!b.includes("%**"));
+});
+t("pct 空 + error 空: 既定文言", () => {
+  assert.ok(lib.buildBody({ language: "Go", pct: "", threshold: "80", workingDirectory: "." }).includes("coverage 計測に失敗しました"));
+});
+t("working-directory の特殊文字は本文に出るだけ (評価されない)", () => {
+  const b = lib.buildBody({ language: "Go", pct: "90", threshold: "80", workingDirectory: "a`${process.exit(9)}`" });
+  assert.ok(b.includes("a`${process.exit(9)}`"));
+});
+
+const mk = (comments) => {
+  const calls = [];
+  const github = { rest: { issues: {
+    listComments: async () => ({ data: comments }),
+    updateComment: async (a) => calls.push(["update", a]),
+    createComment: async (a) => calls.push(["create", a]),
+  } } };
+  const context = { repo: { owner: "o", repo: "r" }, issue: { number: 7 } };
+  return { calls, github, context };
+};
+(async () => {
+  await ta("marker 付き既存コメントは update (1 件に保つ)", async () => {
+    const m = mk([{ id: 1, body: "other" }, { id: 2, body: M + "\nold" }, { id: 3, body: null }]);
+    const r = await lib.upsert({ github: m.github, context: m.context, body: "new" });
+    assert.strictEqual(r, "update");
+    assert.strictEqual(m.calls.length, 1);
+    assert.strictEqual(m.calls[0][0], "update");
+    assert.strictEqual(m.calls[0][1].comment_id, 2);
+    assert.strictEqual(m.calls[0][1].body, "new");
+  });
+  await ta("marker 無しなら create", async () => {
+    const m = mk([{ id: 1, body: "other" }]);
+    const r = await lib.upsert({ github: m.github, context: m.context, body: "new" });
+    assert.strictEqual(r, "create");
+    assert.strictEqual(m.calls[0][1].issue_number, 7);
+  });
+})();
+' 2>&1)"
+echo "$out"
+if echo "$out" | grep -q '^FAIL'; then fail=1; fi
+if ! echo "$out" | grep -q '^ok'; then ng "node 出力に ok が無い"; fi
+
+# reusable 側: composite を @main で参照し、github-script を直に持たない
+for w in go-test python-test rust-test; do
+  f="$WF/$w.yml"
+  if grep -q 'flipslidersand-labs/qa-workflows/.github/actions/coverage-comment@main' "$f"; then ok "$w: composite を @main で参照"; else ng "$w: composite 参照が無い"; fi
+  if grep -q 'actions/github-script' "$f"; then ng "$w: github-script が残っている"; else ok "$w: github-script なし"; fi
+  if grep -q -- 'uses: \./' "$f"; then ng "$w: ./ 参照 (caller 側を指す)"; else ok "$w: ./ 参照なし"; fi
+  if grep -A3 -- '- name: PR coverage comment' "$f" | grep -q 'continue-on-error: true'; then ok "$w: continue-on-error 維持"; else ng "$w: continue-on-error が無い"; fi
+  if grep -q '^      token:' "$f"; then ok "$w: secrets.token 宣言を維持"; else ng "$w: secrets.token が消えた"; fi
+done
+
+exit "$fail"

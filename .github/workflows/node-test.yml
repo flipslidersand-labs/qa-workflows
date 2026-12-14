@@ -57,7 +57,7 @@ on:
         default: 30
     secrets:
       token:
-        description: GitHub token（必要な場合）
+        description: 未使用・非推奨（互換のため宣言だけ残す）
         required: false
 
 jobs:
