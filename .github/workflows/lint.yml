@@ -58,6 +58,13 @@ jobs:
       - name: Type-check step behavior
         run: bash tests/type-check/run.sh
 
+      # composite action coverage-comment の本文生成・marker 検索(#87)。self-hosted に node が無い場合に備える。
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Coverage comment action behavior
+        run: bash tests/coverage-comment/run.sh
+
   # zizmor の限定 audit(zizmor.yml: dangerous-triggers / excessive-permissions / artipacked / cache-poisoning / unpinned-uses)(#116)。
   # --offline で約 0.1 秒。pip の ==バージョン固定で導入する(上記以外の audit は外す)。
   zizmor:

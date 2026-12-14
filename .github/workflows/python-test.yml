@@ -232,7 +232,7 @@ jobs:
             echo 'error=coverage.xml の読み込みに失敗しました: ファイルが無い' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          rate="$(grep -o -m1 'line-rate="[0-9.]*"' coverage.xml | head -n1 | grep -o '[0-9.]*' || true)"
+          rate="$(grep -o -m1 'line-rate="[0-9.]*"' coverage.xml | head -n1 | grep -o '[0-9.]*' || true)" # allow-true: 見つからなければ rate 空として直後の分岐で error を出す
           if [ -z "$rate" ]; then
             echo 'error=coverage.xml の読み込みに失敗しました: line-rate not found in coverage.xml' >> "$GITHUB_OUTPUT"
             exit 0
