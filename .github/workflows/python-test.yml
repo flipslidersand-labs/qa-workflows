@@ -202,11 +202,15 @@ jobs:
         env:
           COVERAGE_THRESHOLD: ${{ inputs.coverage-threshold }}
           TEST_PATH: ${{ inputs.test-path }}
+          PYTEST_ARGS: ${{ inputs.pytest-args }}
         run: |
           # test-path は空白区切りで分割 (引用符は解釈しない) (#83)
           read -r -a TEST_PATH_ARR <<< "$TEST_PATH"
-          # pytest-args は引用符入り (-k "not gpu") の caller があるため据え置き (#83)
-          pytest "${TEST_PATH_ARR[@]}" ${{ inputs.pytest-args }} \
+          # pytest-args は shlex で分割 (引用符は解釈。$ 展開・コマンド置換・glob はしない) (#83)
+          # 引用符の不整合で shlex が失敗したら step を落とす (プロセス置換だと失敗を拾えず、引数が黙って消える)
+          python -c 'import os,shlex,sys; sys.stdout.write("".join(a + "\0" for a in shlex.split(os.environ["PYTEST_ARGS"])))' > "$RUNNER_TEMP/pytest-args.bin"
+          mapfile -d '' -t PYTEST_ARR < "$RUNNER_TEMP/pytest-args.bin"
+          pytest "${TEST_PATH_ARR[@]}" ${PYTEST_ARR[@]+"${PYTEST_ARR[@]}"} \
             --cov=. \
             --cov-report=term-missing \
             --cov-report=xml:coverage.xml \
