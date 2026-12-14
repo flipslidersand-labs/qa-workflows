@@ -48,7 +48,9 @@ if grep -qF -- 'pytest "${TEST_PATH_ARR[@]}" ${{ inputs.pytest-args }}' "$WF/pyt
 fi
 # 新方式(shlex)と旧(shell 解釈)の argv 一致。glob/$ は展開されない(DIFF)
 sh_old() { old "$1"; }
-sh_new() { (cd "$TMPD" && PYTEST_ARGS="$1" bash -c 'mapfile -d "" -t ARR < <(python3 -c '"'"'import os,shlex,sys; sys.stdout.write("\0".join(shlex.split(os.environ["PYTEST_ARGS"])))'"'"'); show() { printf "<%s>" "$@"; echo; }; show pre ${ARR[@]+"${ARR[@]}"} post'); }
+chk python-test.yml '> "$RUNNER_TEMP/pytest-args.bin"'
+# workflow と同じく bash -e・一時ファイル経由(shlex の失敗で step が落ちる)
+sh_new() { (cd "$TMPD" && PYTEST_ARGS="$1" RUNNER_TEMP="$TMPD" bash -e -c 'python3 -c '"'"'import os,shlex,sys; sys.stdout.write("\0".join(shlex.split(os.environ["PYTEST_ARGS"])))'"'"' > "$RUNNER_TEMP/pytest-args.bin"; mapfile -d "" -t ARR < "$RUNNER_TEMP/pytest-args.bin"; show() { printf "<%s>" "$@"; echo; }; show pre ${ARR[@]+"${ARR[@]}"} post' 2>/dev/null); }
 same_sh() {
   o="$(sh_old "$2")"; n="$(sh_new "$2")"
   if [ "$o" = "$n" ]; then echo "ok   shlex same  $1: $n"; else echo "FAIL shlex $1: old=$o new=$n"; fail=1; fi
@@ -62,4 +64,6 @@ n="$(sh_new '*.txt')"
 if [ "$n" = "<pre><*.txt><post>" ]; then echo "ok   shlex no-glob: $n"; else echo "FAIL shlex glob: $n"; fail=1; fi
 n="$(sh_new '$HOME')"
 if [ "$n" = '<pre><$HOME><post>' ]; then echo "ok   shlex no-dollar: $n"; else echo "FAIL shlex dollar: $n"; fail=1; fi
+# 引用符の不整合は step を落とす(引数を黙って捨てて pytest を走らせない)
+if sh_new '-k "not gpu' >/dev/null; then echo "FAIL shlex unbalanced: 失敗しなかった"; fail=1; else echo "ok   shlex unbalanced: 失敗する"; fi
 exit $fail
