@@ -25,7 +25,9 @@ jobs:
   reviewdog-go / python / rust も `timeout-minutes`（既定 15）を持つ。
 - **concurrency**: reusable 側では持たない（caller と group が衝突し得るため）。必要なら caller で
   `concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }` 等を宣言する。
-- **`token` secret**（go-test / python-test / rust-test / node-test）: 任意。GitHub token が別途必要な場合のみ渡す。
+- **`token` secret**（go-test / python-test / rust-test / node-test）: 未使用・非推奨（互換のため宣言だけ残す。渡しても使われない。削除すると渡している caller が `startup_failure` になり得る）。
+- **PR coverage comment**（go-test / python-test / rust-test）: composite action `flipslidersand-labs/qa-workflows/.github/actions/coverage-comment@main` が `github.token` で投稿する。
+  caller の job に `pull-requests: write` が要る（無いと 403 で step が失敗する。step は `continue-on-error: true` のため job は落ちず、コメントだけ付かない）。
 - **コマンドを渡す input の取り扱い**: `pre-install` / `install-command`（python-test・rust-test・node-test）と `migration-command`（pre-deploy）は
   値をそのまま `run:` として実行する仕様。**caller のリテラルに限る**。信頼できない値（`github.head_ref`・PR タイトル・他 job の output など）を渡さない（スクリプトインジェクションになる）。
   それ以外の値系 input（`install-extras`・`coverage-threshold`・`compose-file`・`working-directory` など）は reusable 側で `env:` 経由にしてあり、シェル／github-script に直展開しない。

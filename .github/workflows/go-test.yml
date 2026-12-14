@@ -41,7 +41,7 @@ on:
         default: 30
     secrets:
       token:
-        description: GitHub token（必要な場合）
+        description: 未使用・非推奨（互換のため宣言だけ残す。PR コメントは github.token を使う）
         required: false
 
 jobs:
@@ -118,30 +118,10 @@ jobs:
       - name: PR coverage comment
         if: ${{ always() && github.event_name == 'pull_request' }}
         continue-on-error: true
-        uses: actions/github-script@v9
-        env:
-          COVERAGE_PCT: ${{ steps.coverage.outputs.pct }}
-          COVERAGE_THRESHOLD: ${{ inputs.coverage-threshold }}
-          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        uses: flipslidersand-labs/qa-workflows/.github/actions/coverage-comment@main
         with:
-          script: |
-            const MARKER = '<!-- qa-workflows-coverage-comment -->';
-            const pct = process.env.COVERAGE_PCT;
-            const threshold = Number(process.env.COVERAGE_THRESHOLD);
-            let body;
-            if (pct === '') {
-              body = MARKER + '\n### 📊 Go coverage\ncoverage 計測に失敗しました（Check coverage threshold ステップ未到達）';
-            } else {
-              const status = Number(pct) >= threshold ? '✅' : '❌';
-              body = MARKER + '\n### 📊 Go coverage: **' + pct + '%** ' + status +
-                '\n\n閾値: ' + threshold + '% | working-directory: `' + process.env.WORKING_DIRECTORY + '`';
-            }
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
-            });
-            const existing = comments.find(c => c.body && c.body.includes(MARKER));
-            if (existing) {
-              await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body });
-            } else {
-              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body });
-            }
+          language: Go
+          pct: ${{ steps.coverage.outputs.pct }}
+          threshold: ${{ inputs.coverage-threshold }}
+          working-directory: ${{ inputs.working-directory }}
+          error: coverage 計測に失敗しました（Check coverage threshold ステップ未到達）
