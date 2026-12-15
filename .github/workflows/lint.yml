@@ -58,6 +58,20 @@ jobs:
       - name: Type-check step behavior
         run: bash tests/type-check/run.sh
 
+      # pre-commit.yml の実行 step が repo: local の失敗フックで落ちること(#166)。
+      # テストは pre-commit が無いと skip するので、CI では pre-commit.yml と同じ版を入れて必ず走らせる。
+      - name: Install pre-commit (same pin as pre-commit.yml)
+        run: |
+          set -euo pipefail
+          ver="$(grep -oE 'pre-commit==[0-9]+\.[0-9]+\.[0-9]+' .github/workflows/pre-commit.yml | head -n1)"
+          [ -n "$ver" ] || { echo "::error::pre-commit.yml に pre-commit の == 固定が無い"; exit 1; }
+          python3 -m venv "$RUNNER_TEMP/pre-commit-venv"
+          "$RUNNER_TEMP/pre-commit-venv/bin/pip" install --quiet "$ver"
+          echo "$RUNNER_TEMP/pre-commit-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Pre-commit workflow behavior
+        run: bash tests/pre-commit/run.sh
+
       # composite action coverage-comment の本文生成・marker 検索(#87)。self-hosted に node が無い場合に備える。
       - uses: actions/setup-node@v7
         with:
