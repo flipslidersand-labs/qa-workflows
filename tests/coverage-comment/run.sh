@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# .github/actions/coverage-comment の lib.js (本文生成・marker 検索・update/create) を node で検査する。
+# .github/actions/coverage-comment の lib.js (本文生成・marker 検索・update/create) と action.yml の script: を node で検査する。
 # あわせて 3 つの reusable が composite action を @main で参照し、github-script を直に持たないことを確認する。
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -77,6 +77,68 @@ const mk = (comments) => {
 echo "$out"
 if echo "$out" | grep -q '^FAIL'; then fail=1; fi
 if ! echo "$out" | grep -q '^ok'; then ng "node 出力に ok が無い"; fi
+
+# action.yml 本体: github-script の script: を取り出し、スタブの github/context で実行する (PR 側のファイルのまま)。
+SCRIPT_FILE="$(mktemp)"
+trap 'rm -f "$SCRIPT_FILE"' EXIT
+awk '/^        script: \|$/ {f=1; next} f && /^          / {sub(/^          /, ""); print; next} f {exit}' "$ACT/action.yml" > "$SCRIPT_FILE"
+if [ -s "$SCRIPT_FILE" ]; then ok "action.yml: script: を抽出"; else ng "action.yml: script: を抽出できない"; fi
+
+# input -> env の配線 (input 名と env 名の取り違えを検出)
+for pair in language:COV_LANGUAGE pct:COV_PCT threshold:COV_THRESHOLD working-directory:COV_WORKING_DIRECTORY error:COV_ERROR; do
+  i="${pair%%:*}"; e="${pair##*:}"
+  if grep -q "^        $e: \${{ inputs.$i }}\$" "$ACT/action.yml"; then ok "action.yml: inputs.$i -> $e"; else ng "action.yml: inputs.$i -> $e の配線が無い"; fi
+done
+if grep -q '^        COV_ACTION_PATH: \${{ github.action_path }}$' "$ACT/action.yml"; then ok "action.yml: COV_ACTION_PATH"; else ng "action.yml: COV_ACTION_PATH が無い"; fi
+
+out2="$(ACT="$ACT" SCRIPT_FILE="$SCRIPT_FILE" node -e '
+const fs = require("fs");
+const assert = require("assert");
+const M = "<!-- qa-workflows-coverage-comment -->";
+const script = fs.readFileSync(process.env.SCRIPT_FILE, "utf8");
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+const run = async (env, comments) => {
+  const calls = [];
+  const github = { rest: { issues: {
+    listComments: async () => ({ data: comments }),
+    updateComment: async (a) => calls.push(["update", a]),
+    createComment: async (a) => calls.push(["create", a]),
+  } } };
+  const context = { repo: { owner: "o", repo: "r" }, issue: { number: 9 } };
+  const saved = { ...process.env };
+  Object.assign(process.env, { COV_ACTION_PATH: process.env.ACT, COV_ERROR: "" }, env);
+  try { await new AsyncFunction("github", "context", "require", script)(github, context, require); }
+  finally { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved); }
+  return calls;
+};
+const ta = async (name, fn) => { try { await fn(); console.log("ok   " + name); } catch (e) { console.log("FAIL " + name + ": " + e.message); process.exitCode = 1; } };
+(async () => {
+  const env = { COV_LANGUAGE: "Go", COV_PCT: "91.5", COV_THRESHOLD: "80", COV_WORKING_DIRECTORY: "svc" };
+  await ta("action script: 既存 marker コメント無し -> create に env 由来の本文", async () => {
+    const c = await run(env, [{ id: 1, body: "x" }]);
+    assert.strictEqual(c.length, 1);
+    assert.strictEqual(c[0][0], "create");
+    assert.strictEqual(c[0][1].issue_number, 9);
+    assert.ok(c[0][1].body.startsWith(M));
+    assert.ok(c[0][1].body.includes("Go coverage: **91.5%** ✅"));
+    assert.ok(c[0][1].body.includes("working-directory: `svc`"));
+  });
+  await ta("action script: 既存 marker コメント有り -> update (create しない)", async () => {
+    const c = await run({ ...env, COV_PCT: "50" }, [{ id: 5, body: M + "\nold" }]);
+    assert.strictEqual(c.length, 1);
+    assert.strictEqual(c[0][0], "update");
+    assert.strictEqual(c[0][1].comment_id, 5);
+    assert.ok(c[0][1].body.includes("**50%** ❌"));
+  });
+  await ta("action script: pct 空 + error -> 失敗理由が本文に出る", async () => {
+    const c = await run({ ...env, COV_PCT: "", COV_ERROR: "boom" }, []);
+    assert.ok(c[0][1].body.includes("Go coverage\nboom"));
+  });
+})();
+' 2>&1)"
+echo "$out2"
+if echo "$out2" | grep -q '^FAIL'; then fail=1; fi
+if ! echo "$out2" | grep -q '^ok   action script'; then ng "action script の検査が走っていない"; fi
 
 # reusable 側: composite を @main で参照し、github-script を直に持たない
 for w in go-test python-test rust-test; do
