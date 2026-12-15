@@ -147,6 +147,19 @@ PR の diff を Vertex AI（Workload Identity Federation 認証）でレビュ�
 
 `go-test` / `reviewdog-go` の `setup-go` cache は github-hosted のみ有効（self-hosted では無効、#88）。
 
+### pre-commit
+
+caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff-on-failure` で全ファイルに実行する（言語共通）。フックの版は caller の `.pre-commit-config.yaml` が正本。pre-commit 本体の版は workflow 内で `==` 固定。reusable 側は permissions を持たない。caller は `contents: read` を宣言する。job id は `pre-commit`（推奨 caller job id も `pre-commit`）。
+
+| input | 既定 | 説明 |
+|---|---|---|
+| `working-directory` | `.` | `.pre-commit-config.yaml` のあるディレクトリ |
+| `python-version` | `3.12` | pre-commit を動かす Python |
+| `runner` | `""` | 通常渡さない（空なら `vars.GATE_RUNNER`） |
+| `timeout-minutes` | `15` | job の最大実行時間 |
+
+`~/.cache/pre-commit` の GitHub cache は github-hosted のみ有効（self-hosted は NFS 共有で競合し冗長なため無効。`python-test` の pip cache と同じ扱い）。
+
 ### gitleaks
 
 | input | 既定 | 説明 |
@@ -268,6 +281,21 @@ PR タイトルを Conventional Commits 形式 (`<type>(<scope>)?(!)?: <subject>
 | `types` | `feat fix docs style refactor perf test chore ci build revert` | 許可 type（スペース区切り。dev-platform の `.commitlintrc.js` と同じ + `revert`） |
 
 caller は `contents: read` を宣言し、`pull_request` の types に `edited` を含める。job 名は `pr-title-check`（check 名: `<caller job 名> / pr-title-check`）。
+
+### Dependabot が追わない固定版
+
+`.github/dependabot.yml` の ecosystem は `github-actions` のみで、workflow 内の env・input 既定値で版固定した道具は更新 PR が来ない。四半期ごとに最新版を確認する。次の確認日: **2027-03-16**。自動更新の仕組みは、件数が増えてから検討する。
+
+版を足したらこの表も直す(手で管理している)。
+
+| 道具 | ファイル | 現在の版 | 確認方法 |
+|---|---|---|---|
+| actionlint | `.github/workflows/lint.yml`(`ACTIONLINT_VERSION`) | 1.7.12 | https://github.com/rhysd/actionlint/releases |
+| zizmor | `.github/workflows/lint.yml`(`ZIZMOR_VERSION`) | 1.31.1 | https://pypi.org/project/zizmor/ |
+| jq | `.github/workflows/lint.yml`(`JQ_VERSION`) | 1.7.1 | https://github.com/jqlang/jq/releases |
+| gitleaks | `.github/workflows/gitleaks.yml`(`gitleaks-version` 入力の既定値) | 8.30.1 | https://github.com/gitleaks/gitleaks/releases |
+
+pyright・mypy・ruff は reusable の入力(`type-check-version`・`ruff-version`)で caller が版を渡す。このリポの workflow に固定値は無いので表に含めない。
 
 ## caller 早見表
 
