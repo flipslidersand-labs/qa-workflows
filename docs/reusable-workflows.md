@@ -28,6 +28,8 @@ jobs:
 - **`token` secret**（go-test / python-test / rust-test / node-test）: 未使用・非推奨（互換のため宣言だけ残す。渡しても使われない。削除すると渡している caller が `startup_failure` になり得る）。
 - **PR coverage comment**（go-test / python-test / rust-test）: composite action `flipslidersand-labs/qa-workflows/.github/actions/coverage-comment@main` が `github.token` で投稿する。
   caller の job に `pull-requests: write` が要る（無いと 403 で step が失敗する。step は `continue-on-error: true` のため job は落ちず、コメントだけ付かない）。
+  - **action の変更の検証範囲**: reusable の `uses:` は式を使えず参照先を PR 側に切り替えられないため、action の変更は lint の `tests/coverage-comment/run.sh` が PR 側のファイル（`lib.js` と `action.yml` の `script:`）を、スタブの `github` / `context` で実行して検証する（本文生成・marker 検索・update/create・input→env の配線）。
+  - **残る盲点**: caller からの実呼び出し（`@main` 経由の action、`github.token` の権限、実 API）は main マージ後に初めて動く。新規 action を足す PR は、同じ PR で参照すると準備段階で落ちるため、action を先にマージする。
 - **コマンドを渡す input の取り扱い**: `pre-install` / `install-command`（python-test・rust-test・node-test）と `migration-command`（pre-deploy）は
   値をそのまま `run:` として実行する仕様。**caller のリテラルに限る**。信頼できない値（`github.head_ref`・PR タイトル・他 job の output など）を渡さない（スクリプトインジェクションになる）。
   それ以外の値系 input（`install-extras`・`coverage-threshold`・`compose-file`・`working-directory` など）は reusable 側で `env:` 経由にしてあり、シェル／github-script に直展開しない。
@@ -145,12 +147,26 @@ PR の diff を Vertex AI（Workload Identity Federation 認証）でレビュ�
 
 `go-test` / `reviewdog-go` の `setup-go` cache は github-hosted のみ有効（self-hosted では無効、#88）。
 
+### pre-commit
+
+caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff-on-failure` で全ファイルに実行する（言語共通）。フックの版は caller の `.pre-commit-config.yaml` が正本。pre-commit 本体の版は workflow 内で `==` 固定。reusable 側は permissions を持たない。caller は `contents: read` を宣言する。job id は `pre-commit`（推奨 caller job id も `pre-commit`）。
+
+| input | 既定 | 説明 |
+|---|---|---|
+| `working-directory` | `.` | `.pre-commit-config.yaml` のあるディレクトリ |
+| `python-version` | `3.12` | pre-commit を動かす Python |
+| `runner` | `""` | 通常渡さない（空なら `vars.GATE_RUNNER`） |
+| `timeout-minutes` | `15` | job の最大実行時間 |
+
+`~/.cache/pre-commit` の GitHub cache は github-hosted のみ有効（self-hosted は NFS 共有で競合し冗長なため無効。`python-test` の pip cache と同じ扱い）。
+
 ### gitleaks
 
 | input | 既定 | 説明 |
 |---|---|---|
 | `gitleaks-version` | `8.30.1` | gitleaks CLI のバージョン |
 | `fail-on-detect` | `true` | 検出時に失敗にするか |
+| `scan-mode` | `dir` | 走査の範囲。`dir`=作業ツリーのみ(従来どおり) / `git`=履歴(PR は base..head、push は before..after。新規ブランチ等で範囲が取れなければ全履歴)。`git` は履歴の途中で消えた秘密も検出する(`fetch-depth: 0` で所要時間が増える)。`dir`/`git` 以外は失敗 |
 
 ### no-ai-artifacts
 
@@ -267,6 +283,21 @@ PR タイトルを Conventional Commits 形式 (`<type>(<scope>)?(!)?: <subject>
 
 caller は `contents: read` を宣言し、`pull_request` の types に `edited` を含める。job 名は `pr-title-check`（check 名: `<caller job 名> / pr-title-check`）。
 
+### Dependabot が追わない固定版
+
+`.github/dependabot.yml` の ecosystem は `github-actions` のみで、workflow 内の env・input 既定値で版固定した道具は更新 PR が来ない。四半期ごとに最新版を確認する。次の確認日: **2027-03-16**。自動更新の仕組みは、件数が増えてから検討する。
+
+版を足したらこの表も直す(手で管理している)。
+
+| 道具 | ファイル | 現在の版 | 確認方法 |
+|---|---|---|---|
+| actionlint | `.github/workflows/lint.yml`(`ACTIONLINT_VERSION`) | 1.7.12 | https://github.com/rhysd/actionlint/releases |
+| zizmor | `.github/workflows/lint.yml`(`ZIZMOR_VERSION`) | 1.31.1 | https://pypi.org/project/zizmor/ |
+| jq | `.github/workflows/lint.yml`(`JQ_VERSION`) | 1.7.1 | https://github.com/jqlang/jq/releases |
+| gitleaks | `.github/workflows/gitleaks.yml`(`gitleaks-version` 入力の既定値) | 8.30.1 | https://github.com/gitleaks/gitleaks/releases |
+
+pyright・mypy・ruff は reusable の入力(`type-check-version`・`ruff-version`)で caller が版を渡す。このリポの workflow に固定値は無いので表に含めない。
+
 ## caller 早見表
 
 各 `.github/workflows/*.yml` の実装（冒頭コメント・job の `permissions`・`github-script` / コメント投稿・`id-token` 利用）から作成。YAML と食い違えば YAML が正。
@@ -335,11 +366,6 @@ caller が reusable をどの ref で参照するかの方針（#85）。org の
 - squash 前の feature ブランチの SHA を pin しない。squash merge 後にブランチを消すと、その SHA は到達不能になりうる（#77 の audit が検出）。
   pin するのは main に入ったコミットにする。
 - SHA 固定は更新が自動で届かない。gitleaks reusable を変えたときは、caller の SHA を手で更新する（自動で追従する仕組みは未整備）。
-
-## 呼び出せない workflow
-
-`eval-regression.yml` は `workflow_call` を持たず、`pull_request`（`eval/**` の変更）で直接動く。
-eval 資産は qa-platform（private・archived）側にあるため、このリポでは事実上発火しない。
 
 ## 導入手順
 
