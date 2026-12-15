@@ -145,6 +145,19 @@ PR の diff を Vertex AI（Workload Identity Federation 認証）でレビュ�
 
 `go-test` / `reviewdog-go` の `setup-go` cache は github-hosted のみ有効（self-hosted では無効、#88）。
 
+### pre-commit
+
+caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff-on-failure` で全ファイルに実行する（言語共通）。フックの版は caller の `.pre-commit-config.yaml` が正本。pre-commit 本体の版は workflow 内で `==` 固定。reusable 側は permissions を持たない。caller は `contents: read` を宣言する。job id は `pre-commit`（推奨 caller job id も `pre-commit`）。
+
+| input | 既定 | 説明 |
+|---|---|---|
+| `working-directory` | `.` | `.pre-commit-config.yaml` のあるディレクトリ |
+| `python-version` | `3.12` | pre-commit を動かす Python |
+| `runner` | `""` | 通常渡さない（空なら `vars.GATE_RUNNER`） |
+| `timeout-minutes` | `15` | job の最大実行時間 |
+
+`~/.cache/pre-commit` の GitHub cache は github-hosted のみ有効（self-hosted は NFS 共有で競合し冗長なため無効。`python-test` の pip cache と同じ扱い）。
+
 ### gitleaks
 
 | input | 既定 | 説明 |
