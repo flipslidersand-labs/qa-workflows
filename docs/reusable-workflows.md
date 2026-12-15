@@ -151,6 +151,7 @@ PR の diff を Vertex AI（Workload Identity Federation 認証）でレビュ�
 |---|---|---|
 | `gitleaks-version` | `8.30.1` | gitleaks CLI のバージョン |
 | `fail-on-detect` | `true` | 検出時に失敗にするか |
+| `scan-mode` | `dir` | 走査の範囲。`dir`=作業ツリーのみ(従来どおり) / `git`=履歴(PR は base..head、push は before..after。新規ブランチ等で範囲が取れなければ全履歴)。`git` は履歴の途中で消えた秘密も検出する(`fetch-depth: 0` で所要時間が増える)。`dir`/`git` 以外は失敗 |
 
 ### no-ai-artifacts
 
