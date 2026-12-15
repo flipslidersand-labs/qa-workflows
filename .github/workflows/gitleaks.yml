@@ -20,6 +20,12 @@ on:
         description: シークレット検出時にジョブを失敗させるか
         type: boolean
         default: true
+      scan-mode:
+        description: >-
+          走査の範囲。dir=作業ツリーのみ(既定・従来どおり) / git=履歴(PR は base..head、
+          push は before..after)。git は履歴の途中で消えた秘密も検出する。dir/git 以外は失敗
+        type: string
+        default: "dir"
       timeout-minutes:
         description: >-
           job の最大実行時間（分）。超過すると job をキャンセルする
@@ -35,12 +41,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.scan-mode == 'git' && '0' || '1' }}
 
-      - name: Install & run gitleaks (OSS CLI)
+      - name: Install gitleaks (OSS CLI)
         env:
           GITLEAKS_VERSION: ${{ inputs.gitleaks-version }}
-          FAIL_ON_DETECT: ${{ inputs.fail-on-detect }}
         run: |
           set -euo pipefail
           BASE="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
@@ -56,8 +61,45 @@ jobs:
           cd - > /dev/null
           "${GL_DIR}/gitleaks" version
 
+      - name: Run gitleaks
+        env:
+          FAIL_ON_DETECT: ${{ inputs.fail-on-detect }}
+          SCAN_MODE: ${{ inputs.scan-mode }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          GL="${RUNNER_TEMP}/gitleaks/gitleaks"
+          case "$SCAN_MODE" in
+            dir)
+              ARGS=(dir .)
+              ;;
+            git)
+              ARGS=(git .)
+              if [ "$EVENT_NAME" = "pull_request" ]; then
+                FROM="$PR_BASE_SHA"; TO="$PR_HEAD_SHA"
+              else
+                FROM="$PUSH_BEFORE_SHA"; TO="$PUSH_AFTER_SHA"
+              fi
+              # 新規ブランチ(before が全 0)や範囲が取れないときは、黙って 0 件にせず全履歴を走査する。
+              if [ -n "$FROM" ] && [ -n "$TO" ] && [[ ! "$FROM" =~ ^0+$ ]] \
+                && git cat-file -e "${FROM}^{commit}" 2>/dev/null && git cat-file -e "${TO}^{commit}" 2>/dev/null; then
+                ARGS+=("--log-opts=${FROM}..${TO}")
+              else
+                echo "::notice::scan-mode=git: 範囲を決められないため全履歴を走査する"
+              fi
+              ;;
+            *)
+              echo "::error::scan-mode は dir か git を指定する(受け取った値: ${SCAN_MODE})"
+              exit 1
+              ;;
+          esac
+
           if [ "$FAIL_ON_DETECT" = "true" ]; then
-            "${GL_DIR}/gitleaks" dir . --redact -v --exit-code 1
+            "$GL" "${ARGS[@]}" --redact -v --exit-code 1
           else
-            "${GL_DIR}/gitleaks" dir . --redact -v --exit-code 1 || echo "::warning::gitleaks detected findings (fail-on-detect=false)"
+            "$GL" "${ARGS[@]}" --redact -v --exit-code 1 || echo "::warning::gitleaks detected findings (fail-on-detect=false)" # allow-true: fail-on-detect=false は検出を警告に留める仕様
           fi
