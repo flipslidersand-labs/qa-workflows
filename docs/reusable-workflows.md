@@ -336,11 +336,6 @@ caller が reusable をどの ref で参照するかの方針（#85）。org の
   pin するのは main に入ったコミットにする。
 - SHA 固定は更新が自動で届かない。gitleaks reusable を変えたときは、caller の SHA を手で更新する（自動で追従する仕組みは未整備）。
 
-## 呼び出せない workflow
-
-`eval-regression.yml` は `workflow_call` を持たず、`pull_request`（`eval/**` の変更）で直接動く。
-eval 資産は qa-platform（private・archived）側にあるため、このリポでは事実上発火しない。
-
 ## 導入手順
 
 1. 呼び出し側の `.github/workflows/ci.yml` に `uses:` を追加する。
