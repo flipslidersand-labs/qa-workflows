@@ -240,6 +240,29 @@ caller は `contents: write` と `pull-requests: write` を宣言する。詳細
 | `dependabot-auto-merge` | `runner`(`""`) | `alert-token`（任意。**未指定だと security 更新も自動処理される**。Dependabot secrets に登録） |
 | `dependabot-auto-merge-minor` | `runner`(`""`) | なし |
 
+### pre-commit フックの版の周期更新(reusable なし)
+
+`.pre-commit-config.yaml` の `rev:` の更新は、reusable を作らず caller 側の Dependabot に任せる(#167)。
+Dependabot は version updates の ecosystem として `pre-commit` を持つ(github.com。GHES は 3.21 以降)。
+`pre-commit autoupdate` を回す workflow が要らない。また `GITHUB_TOKEN` で作った PR は CI が承認待ち(github.com)か起動しない(GHES)が、Dependabot の PR は CI を起動できる。
+
+caller の `.github/dependabot.yml` に足す例:
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: pre-commit
+    directory: /            # .pre-commit-config.yaml のあるディレクトリ
+    schedule:
+      interval: weekly
+```
+
+- `rev:` が tag の場合は新しい tag に更新する。commit SHA の場合、行末に `# frozen: <tag>` コメントがあればその tag の系列で最新の tag の SHA に(`v1` なら v1.x の最新)、無ければ既定ブランチの HEAD の SHA に更新する(docs の記述)。
+- `repo: local` と `repo: meta` のフックは更新の対象外(版を持たないため)。
+- security updates(脆弱性アラートからの更新)は pre-commit では使えない。version updates だけ。
+
+出典(2026-12-15 取得): [GitHub docs の対応表(ソース)](https://github.com/github/docs/blob/main/data/reusables/dependabot/supported-package-managers.md)、[changelog 2026-03-10](https://github.blog/changelog/2026-03-10-dependabot-now-supports-pre-commit-hooks/)、`repo: local`/`meta` の除外は [dependabot-core の file_parser.rb](https://github.com/dependabot/dependabot-core/blob/main/pre_commit/lib/dependabot/pre_commit/file_parser.rb)。
+
 ### size-label
 
 | input | 既定 | 説明 |
