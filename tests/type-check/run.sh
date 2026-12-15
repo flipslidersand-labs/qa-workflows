@@ -34,6 +34,9 @@ if pyright --version >/dev/null 2>&1; then
   run empty-paths-use-config-warn 0 pyright warn       # 対象空 = 設定(include)に任せる。型エラー→warn で緑
   run missing-path-fails-in-warn  4 pyright warn nonexistent.py  # 設定/引数ミス(rc>=2)は warn でも落ちる
 else
+  # CI では skip を許さない(lint.yml が版固定で入れる)。黙って緑にならないようにする。
+  if [ "${CI:-}" = "true" ]; then echo "FAIL pyright not on PATH in CI (pyright のケースが走らない)"; fail=1; else
   echo "skip pyright cases (pyright not on PATH)"
+  fi
 fi
 exit $fail
