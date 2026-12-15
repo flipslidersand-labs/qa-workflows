@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # python-test.yml の型検査 step(Set up type checker / Type check)を、同じ run: 本文のまま
 # 型エラー入り fixture に対して実行し、block/warn/未導入/不正値の挙動を検証する。
-# pyright が PATH に無い環境では、導入が要るケースは skip する。
+# pyright が PATH に無い環境では、導入が要るケースは skip する(CI=true のときは skip せず失敗する)。
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 W="$ROOT/.github/workflows/python-test.yml"; FX="$ROOT/tests/type-check/fixture"
@@ -35,8 +35,10 @@ if pyright --version >/dev/null 2>&1; then
   run missing-path-fails-in-warn  4 pyright warn nonexistent.py  # 設定/引数ミス(rc>=2)は warn でも落ちる
 else
   # CI では skip を許さない(lint.yml が版固定で入れる)。黙って緑にならないようにする。
-  if [ "${CI:-}" = "true" ]; then echo "FAIL pyright not on PATH in CI (pyright のケースが走らない)"; fail=1; else
-  echo "skip pyright cases (pyright not on PATH)"
+  if [ "${CI:-}" = "true" ]; then
+    echo "FAIL pyright not on PATH in CI (pyright のケースが走らない)"; fail=1
+  else
+    echo "skip pyright cases (pyright not on PATH)"
   fi
 fi
 exit $fail
