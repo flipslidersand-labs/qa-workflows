@@ -267,6 +267,21 @@ PR タイトルを Conventional Commits 形式 (`<type>(<scope>)?(!)?: <subject>
 
 caller は `contents: read` を宣言し、`pull_request` の types に `edited` を含める。job 名は `pr-title-check`（check 名: `<caller job 名> / pr-title-check`）。
 
+### Dependabot が追わない固定版
+
+`.github/dependabot.yml` の ecosystem は `github-actions` のみで、workflow 内の env・input 既定値で版固定した道具は更新 PR が来ない。四半期ごとに最新版を確認する。次の確認日: **2027-03-16**。自動更新の仕組みは、件数が増えてから検討する。
+
+版を足したらこの表も直す(手で管理している)。
+
+| 道具 | ファイル | 現在の版 | 確認方法 |
+|---|---|---|---|
+| actionlint | `.github/workflows/lint.yml`(`ACTIONLINT_VERSION`) | 1.7.12 | https://github.com/rhysd/actionlint/releases |
+| zizmor | `.github/workflows/lint.yml`(`ZIZMOR_VERSION`) | 1.31.1 | https://pypi.org/project/zizmor/ |
+| jq | `.github/workflows/lint.yml`(`JQ_VERSION`) | 1.7.1 | https://github.com/jqlang/jq/releases |
+| gitleaks | `.github/workflows/gitleaks.yml`(`gitleaks-version` 入力の既定値) | 8.30.1 | https://github.com/gitleaks/gitleaks/releases |
+
+pyright・mypy・ruff は reusable の入力(`type-check-version`・`ruff-version`)で caller が版を渡す。このリポの workflow に固定値は無いので表に含めない。
+
 ## caller 早見表
 
 各 `.github/workflows/*.yml` の実装（冒頭コメント・job の `permissions`・`github-script` / コメント投稿・`id-token` 利用）から作成。YAML と食い違えば YAML が正。
