@@ -99,10 +99,12 @@ const script = fs.readFileSync(process.env.SCRIPT_FILE, "utf8");
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const run = async (env, comments) => {
   const calls = [];
+  // 実環境の API は非同期。action の await が外れると calls が揃う前に script が終わるよう、遅延を入れる。
+  const sleep = () => new Promise((r) => setTimeout(r, 5));
   const github = { rest: { issues: {
-    listComments: async () => ({ data: comments }),
-    updateComment: async (a) => calls.push(["update", a]),
-    createComment: async (a) => calls.push(["create", a]),
+    listComments: async () => { await sleep(); return { data: comments }; },
+    updateComment: async (a) => { await sleep(); calls.push(["update", a]); },
+    createComment: async (a) => { await sleep(); calls.push(["create", a]); },
   } } };
   const context = { repo: { owner: "o", repo: "r" }, issue: { number: 9 } };
   const saved = { ...process.env };
