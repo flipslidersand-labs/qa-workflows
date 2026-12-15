@@ -66,10 +66,16 @@ export function detectSelfAutoMerge(content) {
   const out = [];
   const lines = String(content ?? "").split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const text = lines[i];
+    let text = lines[i];
     if (/^\s*(#|\/\/)/.test(text)) continue;
+    // 行末 `\` で続く行は 1 論理行に連結して判定する(報告する行番号は先頭行)
+    const start = i;
+    while (/\\\s*$/.test(lines[i]) && i + 1 < lines.length) {
+      i++;
+      text = `${text.replace(/\\\s*$/, " ")}${lines[i]}`;
+    }
     for (const { kind, re } of SELF_AUTO_RE) {
-      if (re.test(text)) out.push({ line: i + 1, kind });
+      if (re.test(text)) out.push({ line: start + 1, kind });
     }
   }
   return out;

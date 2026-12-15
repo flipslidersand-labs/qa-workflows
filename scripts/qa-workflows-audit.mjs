@@ -22,6 +22,7 @@ import { extractPinnedShas, checkPins } from "./audit-sha-reach.mjs";
 import {
   BASE_COMMIT,
   CALLER_FILE_RE,
+  detectSelfAutoMerge,
   extractDependabotUses,
   judgeDependabotCaller,
 } from "./audit-dependabot.mjs";
@@ -115,6 +116,7 @@ function auditRepo(repo, branch) {
   let adopted = false;
   const pinnedShas = new Set();
   const dependabotUses = [];
+  const selfAutoMerge = [];
   if (hasCi) {
     for (const f of workflowFiles) {
       const content = getFileContent(repo, branch, `.github/workflows/${f}`);
@@ -126,6 +128,7 @@ function auditRepo(repo, branch) {
       }
       for (const sha of extractPinnedShas(content)) pinnedShas.add(sha);
       if (CALLER_FILE_RE.test(f)) dependabotUses.push(...extractDependabotUses(content));
+      for (const h of detectSelfAutoMerge(content)) selfAutoMerge.push({ file: f, ...h });
     }
   }
 
@@ -138,6 +141,7 @@ function auditRepo(repo, branch) {
     lang: detected?.lang ?? "unknown",
     adopted,
     trackingIssue,
+    selfAutoMerge,
     pins: checkPins([...pinnedShas], fetchCompareStatus),
     dependabot: judgeDependabotCaller(
       { uses: dependabotUses },
@@ -223,6 +227,7 @@ async function main() {
   const unreachablePins = [];
   const unknownPins = [];
   const dependabotIssues = [];
+  const selfAutoMergeRepos = [];
 
   for (const { name: repo, branch } of targets) {
     if (repo === "flipslidersand-labs/qa-workflows") continue; // provider repo itself
@@ -247,6 +252,12 @@ async function main() {
       ];
       print(`🔧 ${repo}: dependabot 自動マージ caller 要更新: ${parts.join(", ")}`);
       dependabotIssues.push({ repo, ...d });
+    }
+
+    if (r.selfAutoMerge.length > 0) {
+      const where = r.selfAutoMerge.map((h) => `${h.file}:${h.line}(${h.kind})`).join(", ");
+      print(`🔁 ${repo}: 自前 auto-merge コピー(reusable へ移行候補): ${where}`);
+      selfAutoMergeRepos.push({ repo, hits: r.selfAutoMerge });
     }
 
     if (r.adopted) {
@@ -285,6 +296,8 @@ async function main() {
   print(
     `dependabot caller needing update (旧版/triage・promoter欠落/確認不能): ${dependabotIssues.length}`,
   );
+  print(`自前 auto-merge コピーを使うリポ(レポートのみ・Issue 化しない): ${selfAutoMergeRepos.length}`);
+  for (const { repo } of selfAutoMergeRepos) print(`  - ${repo}`);
   print(
     "\n注意: このスクリプトは機械的判定のみ行う。「独自CIの方が高機能」「lint修正が大規模」等の質的判断は行わないため、" +
       "作成されたissueは着手前に必ず該当リポのCI内容を確認すること。",
