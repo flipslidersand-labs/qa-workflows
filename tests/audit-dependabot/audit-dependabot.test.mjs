@@ -99,3 +99,15 @@ test("detectSelfAutoMerge: 自前の gh --auto / enablePullRequestAutoMerge を�
   ]);
   assert.deepEqual(detectSelfAutoMerge(undefined), []);
 });
+
+test("detectSelfAutoMerge: 行末 \\ で続く複数行の gh pr merge ... --auto を先頭行で検出", () => {
+  const c = [
+    "      - run: |",
+    "          gh pr merge \"$URL\" \\",
+    "            --squash \\",
+    "            --auto",
+    "          gh pr merge \"$URL\" \\",
+    "            --squash",
+  ].join("\n");
+  assert.deepEqual(detectSelfAutoMerge(c), [{ line: 2, kind: "gh-pr-merge-auto" }]);
+});
