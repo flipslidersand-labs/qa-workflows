@@ -17,8 +17,10 @@ permissions:
 jobs:
   actionlint:
     runs-on: ${{ vars.GATE_RUNNER }}
+    timeout-minutes: 10
     env:
       ACTIONLINT_VERSION: "1.7.12"
+      PYRIGHT_VERSION: "1.1.414"
     steps:
       - uses: actions/checkout@v7
 
@@ -31,6 +33,15 @@ jobs:
       - name: Require shellcheck
         run: |
           command -v shellcheck >/dev/null || { echo "::error::shellcheck が runner に無い(actionlint の run: 検査がスキップされる)"; exit 1; }
+
+      # tests/type-check/run.sh は pyright が無いと pyright のケースを skip する。CI では版固定で入れて必ず走らせる。
+      - name: Install pyright (pinned)
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/pyright-venv"
+          "$RUNNER_TEMP/pyright-venv/bin/pip" install --quiet "pyright==${PYRIGHT_VERSION}"
+          echo "$RUNNER_TEMP/pyright-venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pyright-venv/bin/pyright" --version
 
       - name: Run actionlint
         run: |
@@ -54,7 +65,7 @@ jobs:
       - name: Smoke-test inputs drift check
         run: bash tests/smoke-inputs/run.sh
 
-      # python-test.yml の型検査 step の挙動(block/warn/未導入/不正値)。pyright が無い runner では該当ケースを skip する。
+      # python-test.yml の型検査 step の挙動(block/warn/未導入/不正値)。pyright は上の step で入れる(CI で無ければテストが失敗する)。
       - name: Type-check step behavior
         run: bash tests/type-check/run.sh
 
@@ -83,6 +94,7 @@ jobs:
   # --offline で約 0.1 秒。pip の ==バージョン固定で導入する(上記以外の audit は外す)。
   zizmor:
     runs-on: ${{ vars.GATE_RUNNER }}
+    timeout-minutes: 10
     env:
       ZIZMOR_VERSION: "1.31.1"
     steps:
@@ -107,6 +119,7 @@ jobs:
   # jq は runner に無い場合がある(DS1)ため、SHA256 固定で取得する(ADR-007 と同じ流儀)。
   auto-merge-gate-test:
     runs-on: ${{ vars.GATE_RUNNER }}
+    timeout-minutes: 10
     env:
       JQ_VERSION: "1.7.1"
       JQ_SHA256: "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5"
