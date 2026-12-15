@@ -58,6 +58,10 @@ jobs:
       - name: Type-check step behavior
         run: bash tests/type-check/run.sh
 
+      # pre-commit.yml の実行 step が repo: local の失敗フックで落ちること(#166)。pre-commit が無い runner では skip。
+      - name: Pre-commit workflow behavior
+        run: bash tests/pre-commit/run.sh
+
       # composite action coverage-comment の本文生成・marker 検索(#87)。self-hosted に node が無い場合に備える。
       - uses: actions/setup-node@v7
         with:
