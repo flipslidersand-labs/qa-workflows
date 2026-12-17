@@ -42,7 +42,8 @@ jobs:
       working-directory: tests/smoke/rust
       run-coverage: false
 
-  # reviewdog の投稿ステップは continue-on-error のため contents: read のままで緑になる (#176)
+  # reviewdog の投稿ステップだけ continue-on-error のため contents: read のままで緑になる (#176)。
+  # ruff の実行 step は continue-on-error ではないので、ruff の起動失敗・設定破損では赤になる (#187)
   reviewdog-python:
     uses: ./.github/workflows/reviewdog-python.yml
     with:

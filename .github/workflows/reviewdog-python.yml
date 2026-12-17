@@ -50,15 +50,23 @@ jobs:
       # reviewdog/action-ruff は存在しない（#774 実装時の誤り）。ruff は
       # reviewdog 連携用の rdjson 出力形式をネイティブサポートしているため、
       # reviewdog CLI に直接パイプする
+      # ruff の実行と reviewdog の投稿を分ける。--exit-zero なので lint の指摘では
+      # 落ちず、ruff が起動できない・設定が壊れているときだけ失敗する
+      # （この step は continue-on-error にしない。smoke で配線切れを検出するため）
+      - name: ruff (rdjson)
+        working-directory: ${{ inputs.working-directory }}
+        run: ruff check --output-format=rdjson --exit-zero . > "$RUNNER_TEMP/ruff-rdjson.json"
+
       - name: ruff (reviewdog)
         continue-on-error: true
         working-directory: ${{ inputs.working-directory }}
         env:
           REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ruff check --output-format=rdjson . | reviewdog \
+          reviewdog \
             -f=rdjson \
             -name=ruff \
             -reporter=github-pr-review \
             -filter-mode=added \
-            -fail-level=${{ inputs.fail-on-error && 'error' || 'none' }}
+            -fail-level=${{ inputs.fail-on-error && 'error' || 'none' }} \
+            < "$RUNNER_TEMP/ruff-rdjson.json"
