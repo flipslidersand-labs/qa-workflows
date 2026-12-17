@@ -109,7 +109,23 @@ jobs:
           if [ "$FAIL_ON_VULN" = "true" ]; then
             pip-audit "${args[@]}"
           else
-            pip-audit "${args[@]}" || true # allow-true: fail-on-vuln=false の明示的な非ブロッキング指定 (pip-audit に --no-fail は無い)
+            # pip-audit は脆弱性検出でも内部エラー(通信失敗・依存解決失敗)でも終了コード 1 (pip_audit/_cli.py の
+            # sys.exit(1))、引数誤りは 2。終了コードだけでは区別できないため、脆弱性検出時にだけ書かれる
+            # --output ファイルの有無で見分け、検出のみ許容してそれ以外は失敗させる
+            out="$(mktemp)"
+            rc=0
+            pip-audit "${args[@]}" --output "$out" || rc=$?
+            if [ -s "$out" ]; then
+              cat "$out"
+            fi
+            if [ "$rc" -eq 0 ]; then
+              :
+            elif [ "$rc" -eq 1 ] && [ -s "$out" ]; then
+              echo "::warning::pip-audit が脆弱性を検出しました (fail-on-vuln=false のため続行)"
+            else
+              echo "::error::pip-audit が脆弱性検出以外の理由で失敗しました (終了コード $rc)"
+              exit "$rc"
+            fi
           fi
 
       - name: npm audit
