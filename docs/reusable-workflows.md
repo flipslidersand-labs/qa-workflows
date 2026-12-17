@@ -135,7 +135,7 @@ PR の diff を Vertex AI（Workload Identity Federation 認証）でレビュ�
 | `fail-on-high` | `false` | HIGH 指摘で失敗にするか |
 | `ignore-paths` | `*.lock,*.sum,*.pb.go,*_generated.go` | 除外パターン |
 
-スキップ: コミットメッセージに `# ai-review: ignore` を含める。
+WIF 未設定なら review・投稿を skip し、job は緑のまま notice を出す。Vertex AI の API 失敗や、JSON 配列として読めない応答（```json 囲みは剥がして読む）は `::error::` で job を失敗させ、「指摘なし」とは投稿しない。
 
 ### reviewdog-go / reviewdog-python / reviewdog-rust
 

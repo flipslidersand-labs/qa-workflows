@@ -56,6 +56,10 @@ jobs:
         if: vars.WIF_PROVIDER != ''
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
 
+      - name: Notice when WIF is not configured
+        if: vars.WIF_PROVIDER == ''
+        run: echo "::notice::vars.WIF_PROVIDER が未設定のため AI レビューを skip します（ゲートはブロックしません）"
+
       - name: Get PR diff
         id: diff
         env:
@@ -86,7 +90,7 @@ jobs:
 
       - name: AI Review via Claude (Vertex AI)
         id: review
-        if: steps.diff.outputs.lines != '0'
+        if: vars.WIF_PROVIDER != '' && steps.diff.outputs.lines != '0'
         env:
           # diff / model はシェルに補間せず env 経由で渡す（注入・クォート破損対策）
           DIFF: ${{ steps.diff.outputs.diff }}
@@ -123,30 +127,48 @@ jobs:
           ACCESS_TOKEN=$(gcloud auth print-access-token)
           VERTEX_URL="https://${VERTEX_REGION}-aiplatform.googleapis.com/v1/projects/${VERTEX_PROJECT}/locations/${VERTEX_REGION}/publishers/anthropic/models/${MODEL}:rawPredict"
 
-          RESPONSE=$(curl -s "$VERTEX_URL" \
+          # API 失敗（HTTP 非 2xx）は「指摘なし」にせず ::error:: で job を失敗させる
+          if ! curl -sS --fail-with-body "$VERTEX_URL" \
             -H "Authorization: Bearer $ACCESS_TOKEN" \
             -H "content-type: application/json" \
-            -d @"$RUNNER_TEMP/payload.json")
+            -d @"$RUNNER_TEMP/payload.json" \
+            -o "$RUNNER_TEMP/response.json"; then
+            echo "::error::Vertex AI API の呼び出しに失敗しました（レビューできていません）"
+            exit 1
+          fi
 
-          TEXT=$(echo "$RESPONSE" | python3 -c 'import json,sys; print(json.load(sys.stdin)["content"][0]["text"])' 2>/dev/null || echo "[]")
+          # ```json 囲みを剥がし、指摘の JSON 配列として読めなければ失敗させる
+          if ! python3 - "$RUNNER_TEMP/response.json" "$RUNNER_TEMP/findings.json" <<'PY'
+          import json, re, sys
+          text = json.load(open(sys.argv[1]))["content"][0]["text"].strip()
+          m = re.match(r"^```[a-zA-Z]*\s*\n(.*?)\n?```$", text, re.S)
+          if m:
+              text = m.group(1).strip()
+          findings = json.loads(text)
+          if not isinstance(findings, list):
+              raise ValueError("findings is not a JSON array")
+          json.dump(findings, open(sys.argv[2], "w"))
+          PY
+          then
+            echo "::error::Vertex AI の応答を指摘の JSON 配列として読めませんでした（レビューできていません）"
+            exit 1
+          fi
+
+          TEXT=$(cat "$RUNNER_TEMP/findings.json")
           {
             echo "findings<<REVIEW_EOF"
             echo "$TEXT"
             echo "REVIEW_EOF"
           } >> "$GITHUB_OUTPUT"
 
-          HIGH_COUNT=$(echo "$TEXT" | python3 -c '
+          HIGH_COUNT=$(python3 -c '
           import json, sys
-          try:
-              findings = json.loads(sys.stdin.read())
-              print(sum(1 for f in findings if f.get("severity") == "HIGH"))
-          except Exception:
-              print(0)
-          ')
+          print(sum(1 for f in json.load(open(sys.argv[1])) if isinstance(f, dict) and f.get("severity") == "HIGH"))
+          ' "$RUNNER_TEMP/findings.json")
           echo "high_count=$HIGH_COUNT" >> "$GITHUB_OUTPUT"
 
       - name: Format and post review comment
-        if: steps.diff.outputs.lines != '0'
+        if: vars.WIF_PROVIDER != '' && steps.diff.outputs.lines != '0'
         uses: actions/github-script@v9
         env:
           # findings（モデル出力）を JS ソースへ補間するとバッククォート等で破損するため env 経由
@@ -186,9 +208,7 @@ jobs:
 
             | 重大度 | 場所 | 内容 |
             |--------|------|------|
-            ${rows}
-
-            > \`# ai-review: ignore\` をコミットメッセージに含めるとスキップできます`
+            ${rows}`
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
@@ -198,7 +218,7 @@ jobs:
             })
 
       - name: Fail on HIGH findings
-        if: inputs.fail-on-high && steps.diff.outputs.lines != '0' && steps.review.outputs.high_count != '0'
+        if: inputs.fail-on-high && vars.WIF_PROVIDER != '' && steps.diff.outputs.lines != '0' && steps.review.outputs.high_count != '0'
         run: |
           echo "HIGH severity findings detected: ${{ steps.review.outputs.high_count }}"
           exit 1
