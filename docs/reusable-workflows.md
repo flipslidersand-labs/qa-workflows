@@ -142,7 +142,7 @@ PR の diff を Vertex AI（Workload Identity Federation 認証）でレビュ�
 | workflow | input（既定） |
 |---|---|
 | `reviewdog-go` | `working-directory`(`.`) / `go-version`(`1.23`) / `fail-on-error`(`false`) / `runner`(`""`) / `timeout-minutes`(`15`) |
-| `reviewdog-python` | `working-directory`(`.`) / `fail-on-error`(`false`) / `runner`(`""`) / `timeout-minutes`(`15`) |
+| `reviewdog-python` | `working-directory`(`.`) / `fail-on-error`(`false`) / `strict-ruff`(`false`) / `runner`(`""`) / `timeout-minutes`(`15`) |
 | `reviewdog-rust` | `working-directory`(`.`) / `rust-version`(`stable`) / `clippy-args`(`--workspace --all-targets`) / `fail-on-error`(`false`) / `runner`(`""`) / `timeout-minutes`(`15`) |
 
 `go-test` / `reviewdog-go` の `setup-go` cache は github-hosted のみ有効（self-hosted では無効、#88）。
