@@ -66,7 +66,7 @@ jobs:
         run: ruff check --output-format=rdjson --exit-zero . > "$RUNNER_TEMP/ruff-rdjson.json"
 
       - name: ruff (reviewdog)
-        continue-on-error: true
+        continue-on-error: ${{ !inputs.fail-on-error }}
         working-directory: ${{ inputs.working-directory }}
         env:
           REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
