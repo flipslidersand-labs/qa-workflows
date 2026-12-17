@@ -37,6 +37,8 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Checkout qa-platform
         uses: actions/checkout@v7
@@ -44,6 +46,7 @@ jobs:
           repository: flipslidersand-labs/qa-platform
           path: qa-platform
           token: ${{ secrets.QA_PLATFORM_TOKEN }}
+          persist-credentials: false
 
       - name: Start service
         env:
