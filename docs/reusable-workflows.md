@@ -45,6 +45,7 @@ jobs:
 | `coverage-threshold` | `60` | 最低カバレッジ（%）。vet/build/test 全パッケージ総計で gate |
 | `test-flags` | `-race -timeout 60s` | go test フラグ。空白区切りで分割される。引用符は解釈されない |
 | `working-directory` | `.` | 実行ディレクトリ |
+| `artifact-suffix` | `""` | coverage artifact 名（`go-coverage-<sha>`）の末尾に `-<値>` を付ける。同じ run で 2 回呼ぶときは別の値を渡す。artifact 名に使えない文字（`/` など）は不可 |
 | `runner` | `""` | 共通事項を参照 |
 | `run-vet` | `true` | `go vet ./...` |
 | `run-build` | `true` | `go build ./...` |
@@ -61,6 +62,7 @@ clean な `pip install -e ".[dev]"` の後に ruff（`check` と `format --check
 | `python-version` | `3.12` | Python バージョン |
 | `coverage-threshold` | `60` | 最低カバレッジ（%）。`--cov=.` の実測で決める |
 | `working-directory` | `.` | 実行ディレクトリ |
+| `artifact-suffix` | `""` | coverage artifact 名（`python-coverage-<sha>`）の末尾に `-<値>` を付ける。同じ run で 2 回呼ぶときは別の値を渡す。artifact 名に使えない文字（`/` など）は不可 |
 | `test-path` | `tests/` | pytest 対象パス。空白区切りで分割される。引用符は解釈されない |
 | `install-extras` | `dev` | pip extras |
 | `install-command` | `""` | 依存インストールを置換（例: pyproject 無しで `requirements.txt` を使う場合） |
@@ -89,6 +91,7 @@ fmt + clippy + test（`run-coverage` で cargo-llvm-cov による coverage gate�
 | `clippy-args` | `--workspace --all-targets` | cargo clippy のスコープ。空白区切りで分割される。引用符は解釈されない |
 | `clippy-deny` | `warnings` | clippy で `-D` する lint。空白区切りで分割される。引用符は解釈されない |
 | `working-directory` | `.` | 実行ディレクトリ |
+| `artifact-suffix` | `""` | coverage artifact 名（`rust-coverage-<sha>`）の末尾に `-<値>` を付ける。同じ run で 2 回呼ぶときは別の値を渡す。artifact 名に使えない文字（`/` など）は不可 |
 | `runner` | `""` | 共通事項を参照 |
 | `system-deps` | `""` | 事前に `apt-get install` するパッケージ（空でスキップ）。空白区切りで分割される。引用符は解釈されない |
 | `rust-targets` | `""` | 追加で入れる rustup target |
