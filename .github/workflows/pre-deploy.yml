@@ -97,9 +97,14 @@ jobs:
         run: |
           pip install pip-audit --quiet
           args=(--vulnerability-service pypi --format columns)
-          # requirements.txt があればそれを監査する。無ければ従来どおり実行環境を監査する
+          # requirements.txt があればそれを、無ければ pyproject.toml のプロジェクト(project_path)を監査する。
+          # どちらも無ければ warning を出し、従来どおり実行環境を監査する
           if [ -f requirements.txt ]; then
             args+=(-r requirements.txt)
+          elif [ -f pyproject.toml ]; then
+            args+=(.)
+          else
+            echo "::warning::requirements.txt も pyproject.toml も無いため、pip-audit は実行環境のパッケージを監査します"
           fi
           if [ "$FAIL_ON_VULN" = "true" ]; then
             pip-audit "${args[@]}"
