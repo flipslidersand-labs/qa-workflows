@@ -121,14 +121,32 @@ jobs:
       - name: Audit tests (sha-reach / dependabot)
         run: node --test tests/audit-sha-reach/audit-sha-reach.test.mjs tests/audit-dependabot/audit-dependabot.test.mjs
 
+      # 追加ツール不要の検査は tests/<名前>/run*.sh を足すだけで走る(#211)。
+      # 追加ツールが要る検査は tests/<名前>/NEEDS_TOOLS(要るツール名 1 行)を置き、専用 step で呼ぶ。
+      # コメント(全行・行末)を除いた lint.yml に名前が出ない印なしの検査をここで回す。
+      - name: Run tool-free tests not wired explicitly
+        run: |
+          set -euo pipefail
+          sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*$//' .github/workflows/lint.yml > "$RUNNER_TEMP/lint-active.txt"
+          for f in tests/*/run*.sh; do
+            [ -e "$(dirname "$f")/NEEDS_TOOLS" ] && continue
+            grep -qF "$f" "$RUNNER_TEMP/lint-active.txt" && continue
+            echo "::group::$f"
+            bash "$f"
+            echo "::endgroup::"
+          done
+
       # tests/ に足した検査が lint.yml から呼ばれないまま放置されるのを防ぐ(#204)。
+      # NEEDS_TOOLS 付きは専用 step が必須。コメント内の文字列では通らない(#211)。
       - name: Require every test entrypoint to be wired in lint.yml
         run: |
           set -euo pipefail
+          sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*$//' .github/workflows/lint.yml > "$RUNNER_TEMP/lint-active.txt"
           missing=0
           for f in tests/*/run*.sh tests/*/*.test.mjs; do
-            if ! grep -qF "$f" .github/workflows/lint.yml; then
-              echo "::error::$f が lint.yml から呼ばれていない"
+            [ -e "$(dirname "$f")/NEEDS_TOOLS" ] || [ "${f%.mjs}" != "$f" ] || continue
+            if ! grep -qF "$f" "$RUNNER_TEMP/lint-active.txt"; then
+              echo "::error::$f が lint.yml のコメント以外から呼ばれていない"
               missing=1
             fi
           done
