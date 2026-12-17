@@ -91,8 +91,20 @@ jobs:
           base="$(dirname "$RUNNER_WORKSPACE")/.rust-home"
           export CARGO_HOME="$base/cargo" RUSTUP_HOME="$base/rustup"
           if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
-            curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs \
-              | sh -s -- --default-toolchain none --no-modify-path -y
+            # rustup-init を版固定で取り、固定の sha256 で照合してから実行する(#203)。
+            # 版を上げるときは版と両 sha256 を更新する。
+            rustup_ver="1.29.4"
+            case "$(uname -m)" in
+              x86_64) triple="x86_64-unknown-linux-gnu"; want="dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13" ;;
+              aarch64) triple="aarch64-unknown-linux-gnu"; want="62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125" ;;
+              *) echo "::error::rustup-init の sha256 が未登録の arch: $(uname -m)"; exit 1 ;;
+            esac
+            init="$RUNNER_TEMP/rustup-init"
+            curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail \
+              -o "$init" "https://static.rust-lang.org/rustup/archive/${rustup_ver}/${triple}/rustup-init"
+            echo "${want}  ${init}" | sha256sum -c -
+            chmod +x "$init"
+            "$init" --default-toolchain none --no-modify-path -y
           fi
           echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
           echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"

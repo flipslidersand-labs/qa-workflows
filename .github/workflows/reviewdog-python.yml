@@ -47,7 +47,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install ruff
-        run: pip install ruff --quiet
+        run: pip install "ruff==0.17.8" --quiet
 
       - uses: reviewdog/action-setup@d8a7baabd7f3e8544ee4dbde3ee41d0011c3a93f # v1
         with:
