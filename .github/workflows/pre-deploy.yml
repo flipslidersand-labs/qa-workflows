@@ -92,19 +92,32 @@ jobs:
       - name: pip-audit
         if: inputs.audit-type == 'pip-audit'
         working-directory: ${{ inputs.audit-path }}
+        env:
+          FAIL_ON_VULN: ${{ inputs.fail-on-vuln }}
         run: |
           pip install pip-audit --quiet
-          pip-audit \
-            --vulnerability-service pypi \
-            --format columns \
-            ${{ inputs.fail-on-vuln && '' || '--no-fail' }}
+          args=(--vulnerability-service pypi --format columns)
+          # requirements.txt があればそれを監査する。無ければ従来どおり実行環境を監査する
+          if [ -f requirements.txt ]; then
+            args+=(-r requirements.txt)
+          fi
+          if [ "$FAIL_ON_VULN" = "true" ]; then
+            pip-audit "${args[@]}"
+          else
+            pip-audit "${args[@]}" || true # allow-true: fail-on-vuln=false の明示的な非ブロッキング指定 (pip-audit に --no-fail は無い)
+          fi
 
       - name: npm audit
         if: inputs.audit-type == 'npm-audit'
         working-directory: ${{ inputs.audit-path }}
+        env:
+          FAIL_ON_VULN: ${{ inputs.fail-on-vuln }}
         run: |
-          npm audit --audit-level=high \
-            ${{ inputs.fail-on-vuln && '' || '|| true' }} # allow-true: fail-on-vuln=false の明示的な非ブロッキング指定
+          if [ "$FAIL_ON_VULN" = "true" ]; then
+            npm audit --audit-level=high
+          else
+            npm audit --audit-level=high || true # allow-true: fail-on-vuln=false の明示的な非ブロッキング指定
+          fi
 
   # ─────────────────────────────────────────────
   # 3. DB migration dry-run
