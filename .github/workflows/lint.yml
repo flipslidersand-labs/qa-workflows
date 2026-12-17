@@ -108,6 +108,32 @@ jobs:
       - name: Coverage comment action behavior
         run: bash tests/coverage-comment/run.sh
 
+      # どこからも呼ばれていなかった検査 5 本(#204)。node は上の setup-node を使う。
+      - name: Word-split behavior
+        run: bash tests/word-split/run.sh
+
+      - name: Smoke-test rollback behavior
+        run: bash tests/smoke-rollback/run.sh
+
+      - name: Ruff rev extraction behavior
+        run: bash tests/ruff-rev/run.sh
+
+      - name: Audit tests (sha-reach / dependabot)
+        run: node --test tests/audit-sha-reach/audit-sha-reach.test.mjs tests/audit-dependabot/audit-dependabot.test.mjs
+
+      # tests/ に足した検査が lint.yml から呼ばれないまま放置されるのを防ぐ(#204)。
+      - name: Require every test entrypoint to be wired in lint.yml
+        run: |
+          set -euo pipefail
+          missing=0
+          for f in tests/*/run*.sh tests/*/*.test.mjs; do
+            if ! grep -qF "$f" .github/workflows/lint.yml; then
+              echo "::error::$f が lint.yml から呼ばれていない"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
   # zizmor の限定 audit(zizmor.yml: dangerous-triggers / excessive-permissions / artipacked / cache-poisoning / unpinned-uses)(#116)。
   # --offline で約 0.1 秒。pip の ==バージョン固定で導入する(上記以外の audit は外す)。
   zizmor:
