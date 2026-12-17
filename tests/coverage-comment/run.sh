@@ -14,11 +14,21 @@ if ! command -v node >/dev/null 2>&1; then echo "node が無い"; exit 1; fi
 out="$(ACT="$ACT" node -e '
 const lib = require(process.env.ACT + "/lib.js");
 const assert = require("assert");
-const M = "<!-- qa-workflows-coverage-comment -->";
+const M = lib.markerFor("Go", ".");
+const BOT = { login: "github-actions[bot]" };
 const t = (name, fn) => { try { fn(); console.log("ok   " + name); } catch (e) { console.log("FAIL " + name + ": " + e.message); process.exitCode = 1; } };
 const ta = async (name, fn) => { try { await fn(); console.log("ok   " + name); } catch (e) { console.log("FAIL " + name + ": " + e.message); process.exitCode = 1; } };
 
-t("marker 定数", () => assert.strictEqual(lib.MARKER, M));
+t("marker: 言語・wd で変わる", () => {
+  assert.strictEqual(M, "<!-- qa-workflows-coverage-comment:lang=go;wd=. -->");
+  assert.notStrictEqual(lib.markerFor("Python", "."), M);
+  assert.notStrictEqual(lib.markerFor("Go", "svc"), M);
+  assert.strictEqual(lib.markerFor("GO", "."), M);
+});
+t("marker: wd の --> や改行で構文を壊さない", () => {
+  const m = lib.markerFor("Go", "a-->\nb");
+  assert.ok(!m.slice(0, -4).includes("-->") && !m.includes("\n"));
+});
 t("pass: 閾値以上は ✅", () => {
   const b = lib.buildBody({ language: "Go", pct: "85.0", threshold: "80", workingDirectory: "." });
   assert.ok(b.startsWith(M + "\n"));
@@ -34,7 +44,7 @@ t("境界: 閾値ちょうどは ✅", () => {
 });
 t("pct 空 + error: 失敗理由を出す", () => {
   const b = lib.buildBody({ language: "Rust", pct: "", threshold: "80", workingDirectory: ".", error: "lcov.info の読み込みに失敗しました: x" });
-  assert.ok(b.startsWith(M));
+  assert.ok(b.startsWith(lib.markerFor("Rust", ".")));
   assert.ok(b.includes("### 📊 Rust coverage\nlcov.info の読み込みに失敗しました: x"));
   assert.ok(!b.includes("%**"));
 });
@@ -48,8 +58,11 @@ t("working-directory の特殊文字は本文に出るだけ (評価されない
 
 const mk = (comments) => {
   const calls = [];
-  const github = { rest: { issues: {
-    listComments: async () => ({ data: comments }),
+  const listComments = async () => ({ data: comments.slice(0, 30) });
+  // paginate は 30 件ずつの擬似ページングで全件を返す。listComments を直接呼ぶと先頭 30 件しか見えない。
+  const github = { paginate: async (fn, args) => { assert.strictEqual(fn, listComments); return comments; },
+    rest: { issues: {
+    listComments,
     updateComment: async (a) => calls.push(["update", a]),
     createComment: async (a) => calls.push(["create", a]),
   } } };
@@ -58,8 +71,8 @@ const mk = (comments) => {
 };
 (async () => {
   await ta("marker 付き既存コメントは update (1 件に保つ)", async () => {
-    const m = mk([{ id: 1, body: "other" }, { id: 2, body: M + "\nold" }, { id: 3, body: null }]);
-    const r = await lib.upsert({ github: m.github, context: m.context, body: "new" });
+    const m = mk([{ id: 1, body: "other" }, { id: 2, body: M + "\nold", user: BOT }, { id: 3, body: null }]);
+    const r = await lib.upsert({ github: m.github, context: m.context, body: "new", marker: M });
     assert.strictEqual(r, "update");
     assert.strictEqual(m.calls.length, 1);
     assert.strictEqual(m.calls[0][0], "update");
@@ -68,9 +81,28 @@ const mk = (comments) => {
   });
   await ta("marker 無しなら create", async () => {
     const m = mk([{ id: 1, body: "other" }]);
-    const r = await lib.upsert({ github: m.github, context: m.context, body: "new" });
+    const r = await lib.upsert({ github: m.github, context: m.context, body: "new", marker: M });
     assert.strictEqual(r, "create");
     assert.strictEqual(m.calls[0][1].issue_number, 7);
+  });
+  await ta("Python と Go は別コメント (互いを上書きしない)", async () => {
+    const MP = lib.markerFor("Python", ".");
+    const m = mk([{ id: 1, body: MP + "\npy", user: BOT }]);
+    assert.strictEqual(await lib.upsert({ github: m.github, context: m.context, body: "go", marker: M }), "create");
+    const m2 = mk([{ id: 1, body: MP + "\npy", user: BOT }, { id: 2, body: M + "\ngo", user: BOT }]);
+    await lib.upsert({ github: m2.github, context: m2.context, body: "go2", marker: M });
+    assert.strictEqual(m2.calls[0][1].comment_id, 2);
+  });
+  await ta("30 件超でも既存を見つけて update (重複しない)", async () => {
+    const cs = Array.from({ length: 45 }, (_, i) => ({ id: i + 1, body: "c" + i, user: BOT }));
+    cs[40] = { id: 41, body: M + "\nold", user: BOT };
+    const m = mk(cs);
+    assert.strictEqual(await lib.upsert({ github: m.github, context: m.context, body: "n", marker: M }), "update");
+    assert.strictEqual(m.calls[0][1].comment_id, 41);
+  });
+  await ta("作成者が bot でない marker 付きコメントは上書きしない", async () => {
+    const m = mk([{ id: 1, body: M + "\nspoof", user: { login: "mallory" } }, { id: 2, body: M + "\nnouser" }]);
+    assert.strictEqual(await lib.upsert({ github: m.github, context: m.context, body: "n", marker: M }), "create");
   });
 })();
 ' 2>&1)"
@@ -94,15 +126,18 @@ if grep -q '^        COV_ACTION_PATH: \${{ github.action_path }}$' "$ACT/action.
 out2="$(ACT="$ACT" SCRIPT_FILE="$SCRIPT_FILE" node -e '
 const fs = require("fs");
 const assert = require("assert");
-const M = "<!-- qa-workflows-coverage-comment -->";
+const lib = require(process.env.ACT + "/lib.js");
+const M = lib.markerFor("Go", "svc");
+const BOT = { login: "github-actions[bot]" };
 const script = fs.readFileSync(process.env.SCRIPT_FILE, "utf8");
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const run = async (env, comments) => {
   const calls = [];
   // 実環境の API は非同期。action の await が外れると calls が揃う前に script が終わるよう、遅延を入れる。
   const sleep = () => new Promise((r) => setTimeout(r, 5));
-  const github = { rest: { issues: {
-    listComments: async () => { await sleep(); return { data: comments }; },
+  const listComments = async () => { await sleep(); return { data: comments.slice(0, 1) }; };
+  const github = { paginate: async (fn) => { await sleep(); assert.strictEqual(fn, listComments); return comments; }, rest: { issues: {
+    listComments,
     updateComment: async (a) => { await sleep(); calls.push(["update", a]); },
     createComment: async (a) => { await sleep(); calls.push(["create", a]); },
   } } };
@@ -126,7 +161,7 @@ const ta = async (name, fn) => { try { await fn(); console.log("ok   " + name); 
     assert.ok(c[0][1].body.includes("working-directory: `svc`"));
   });
   await ta("action script: 既存 marker コメント有り -> update (create しない)", async () => {
-    const c = await run({ ...env, COV_PCT: "50" }, [{ id: 5, body: M + "\nold" }]);
+    const c = await run({ ...env, COV_PCT: "50" }, [{ id: 5, body: M + "\nold", user: BOT }]);
     assert.strictEqual(c.length, 1);
     assert.strictEqual(c[0][0], "update");
     assert.strictEqual(c[0][1].comment_id, 5);
