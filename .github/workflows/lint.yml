@@ -75,7 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           # 版は gitleaks.yml の gitleaks-version 既定値を唯一の定義とする(二重管理しない)
-          GITLEAKS_VERSION="$(python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))[True]["workflow_call"]["inputs"]["gitleaks-version"]["default"])' .github/workflows/gitleaks.yml)"
+          GITLEAKS_VERSION="$(sed -n '/^      gitleaks-version:/,/^      fail-on-detect:/s/^ *default: "\(.*\)"$/\1/p' .github/workflows/gitleaks.yml)"
           [[ "$GITLEAKS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           BASE="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
           TARBALL="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
