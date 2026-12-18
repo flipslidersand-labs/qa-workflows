@@ -319,7 +319,7 @@ PR タイトルを Conventional Commits 形式 (`<type>(<scope>)?(!)?: <subject>
 
 | input | 既定 | 説明 |
 |---|---|---|
-| `types` | `feat fix docs style refactor perf test chore ci build revert` | 許可 type（スペース区切り。dev-platform の `.commitlintrc.js` と同じ + `revert`） |
+| `types` | `feat fix docs style refactor perf test chore ci build revert` | 許可 type（スペース区切り。Conventional Commits の type + `revert`） |
 
 caller は `contents: read` を宣言し、`pull_request` の types に `edited` を含める。job 名は `pr-title-check`（check 名: `<caller job 名> / pr-title-check`）。
 

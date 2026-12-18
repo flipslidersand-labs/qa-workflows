@@ -18,7 +18,7 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 
 #### Fixed
 - `reviewdog-python`: ruff の実行と投稿を分け、smoke で ruff の失敗を検出する (#188)
-- `pre-deploy`: fail-on-vuln を効かせ、pip-audit は requirements.txt を監査する。npm-audit はこれまで検出しても落ちていなかったため、fail-on-vuln を省略(既定 true)した呼び出し元は high 以上の脆弱性で赤になる (#207)
+- `pre-deploy`: fail-on-vuln を効かせ、pip-audit は requirements.txt を監査する。npm-audit はこれまで検出しても落ちていなかったため、fail-on-vuln を省略(既定 true)した呼び出し元は、npm-audit では high 以上、pip-audit では重大度に関係なく脆弱性があると赤になる (#207)
 - `dependabot-auto-merge-minor`: 作成者と判定時の sha を確かめてからマージする (#208)
 - `pre-deploy`: pyproject.toml だけのプロジェクトも pip-audit で監査する (#212)
 - `pre-deploy`: fail-on-vuln=false でも pip-audit の起動失敗を隠さない (#216)
@@ -110,7 +110,7 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 ### 2026-11-03
 
 #### Added
-- `scripts`: 展開状況の監査スクリプトを dev-platform から移設 (#73) (#75)
+- `scripts`: 展開状況の監査スクリプトを別リポから移設 (#73) (#75)
 - `audit`: caller の pin SHA 到達可能性チェックを追加 (#77) (#120)
 - `audit`: dependabot 自動マージ caller の版と triage/promoter 両方の有無を検査 (#107) (#128)
 - `reviewdog`: runner input を追加し setup-go を v7 に揃える (#88) (#125)
@@ -167,8 +167,8 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 
 #### Changed
 - `deps`: bump aquasecurity/trivy-action from 0.28.0 to 0.36.0 (#80)
-- `qa-workflows`: AGENTS.md に repo-compass ルール参照を追加 (#97)
-- `qa-workflows`: repo-compass 参照ブロックを固定文言に統一 (#98)
+- `qa-workflows`: AGENTS.md に共通ルールへの参照を追加 (#97)
+- `qa-workflows`: 共通ルールの参照ブロックを固定文言に統一 (#98)
 
 ### 2026-10-11
 
