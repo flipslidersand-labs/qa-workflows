@@ -72,10 +72,11 @@ jobs:
       # gitleaks.yml の scan-mode(dir は履歴の途中で消えた秘密を見逃し、git は検出する)の回帰テスト(#164)。
       # SKIP させず必ず実行するため、gitleaks を版固定・checksum 検証で導入する。
       - name: Install gitleaks (pinned, for scan-mode test)
-        env:
-          GITLEAKS_VERSION: "8.30.1"
         run: |
           set -euo pipefail
+          # 版は gitleaks.yml の gitleaks-version 既定値を唯一の定義とする(二重管理しない)
+          GITLEAKS_VERSION="$(python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))[True]["workflow_call"]["inputs"]["gitleaks-version"]["default"])' .github/workflows/gitleaks.yml)"
+          [[ "$GITLEAKS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           BASE="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
           TARBALL="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           mkdir -p "$RUNNER_TEMP/glbin/dl" && cd "$RUNNER_TEMP/glbin/dl"
