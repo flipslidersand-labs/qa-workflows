@@ -12,6 +12,21 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 #### Changed
 - `deps`: bump github/codeql-action/upload-sarif from 4.39.2 to 4.39.6 (#159)
 - `deps`: bump dtolnay/rust-toolchain from 683b588 to d915a31 (#160)
+- `reusable`: pre-commit と言語別 lint の役割分担と移行方針を書く (#190)
+- `lint`: 呼ばれていなかった検査 5 本を走らせ、未接続の検査を検出する (#209)
+- `lint`: ツール不要の検査は tests/ に足すだけで走るようにし、登録確認はコメントを除外する (#213)
+
+#### Fixed
+- `reviewdog-python`: ruff の実行と投稿を分け、smoke で ruff の失敗を検出する (#188)
+- `pre-deploy`: fail-on-vuln を効かせ、pip-audit は requirements.txt を監査する (#207)
+- `dependabot-auto-merge-minor`: 作成者と判定時の sha を確かめてからマージする (#208)
+- `pre-deploy`: pyproject.toml だけのプロジェクトも pip-audit で監査する (#212)
+- `pre-deploy`: fail-on-vuln=false でも pip-audit の起動失敗を隠さない (#216)
+- `api-e2e`: checkout の persist-credentials を false にする (#217)
+- `smoke-test`: curl の実行中も TIMEOUT で打ち切り、check step の rollback 出力を消す (#218)
+- `audit`: API の失敗を例外にし、--apply が追跡 Issue を重複して作らないようにする (#220)
+- `coverage-comment`: marker を言語・作業ディレクトリごとに分け、全件取得と bot のコメントだけの上書きにする (#221)
+- `reviewdog-go` / `-python` / `-rust`: fail-on-error=true のとき reviewdog の指摘で job を失敗にする(既定 false は従来どおり) (#223)
 
 ### 2026-12-15
 
@@ -133,7 +148,7 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 ### 2026-10-24
 
 #### Added
-- `dep-policy`: 依存 drift 検知の reusable を追加する（dev-infrastructure#1134） (#110)
+- `dep-policy`: 依存 drift 検知の reusable を追加する (#110)
 
 #### Changed
 - `errors`: 2026-10-03 セッションのエラーナレッジ2件 (#76)
@@ -191,7 +206,7 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 - `deps`: bump actions/upload-artifact from 4 to 7 (#58)
 
 #### Fixed
-- `#516`: setup-go@v5 → @v7 & add Dependabot for Actions (#5)
+- `go-test`: setup-go を v5 から v7 に上げ、GitHub Actions の Dependabot を足す (#5)
 - `go-test`: -race 指定時に C ツールチェーンを保証し CGO_ENABLED=1 を明示 (#45)
 - `node-test`: point COREPACK_HOME at RUNNER_TEMP (#44) (#53)
 - `smoke-test`: stop doubling status code to 000000 (#49) (#60)
