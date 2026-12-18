@@ -142,7 +142,7 @@ PR の diff を Vertex AI（Workload Identity Federation 認証）でレビュ�
 | workflow | input（既定） |
 |---|---|
 | `reviewdog-go` | `working-directory`(`.`) / `go-version`(`1.23`) / `fail-on-error`(`false`) / `runner`(`""`) / `timeout-minutes`(`15`) |
-| `reviewdog-python` | `working-directory`(`.`) / `fail-on-error`(`false`) / `runner`(`""`) / `timeout-minutes`(`15`) |
+| `reviewdog-python` | `working-directory`(`.`) / `fail-on-error`(`false`) / `strict-ruff`(`false`) / `runner`(`""`) / `timeout-minutes`(`15`) |
 | `reviewdog-rust` | `working-directory`(`.`) / `rust-version`(`stable`) / `clippy-args`(`--workspace --all-targets`) / `fail-on-error`(`false`) / `runner`(`""`) / `timeout-minutes`(`15`) |
 
 `go-test` / `reviewdog-go` の `setup-go` cache は github-hosted のみ有効（self-hosted では無効、#88）。
@@ -159,6 +159,13 @@ caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff
 | `timeout-minutes` | `15` | job の最大実行時間 |
 
 `~/.cache/pre-commit` の GitHub cache は github-hosted のみ有効（self-hosted は NFS 共有で競合し冗長なため無効。`python-test` の pip cache と同じ扱い）。
+
+#### pre-commit と言語別 lint の役割分担・移行（#94）
+
+- **役割分担**: 全ファイルの合否判定の正本は `pre-commit`。`reviewdog-*` は PR の差分への行コメント用で、合否の正本にしない（`fail-on-error` の既定も `false`）。
+- **reviewdog-python の ruff**: 現状は `pip install ruff`（最新版）で、`.pre-commit-config.yaml` の rev を読まない。当面はそのまま残す。差分コメント用で、合否は `pre-commit` と `python-test` が決めるため。版を rev に揃えるかは別 Issue で扱う（input・既定値は変えない）。
+- **移行期間の二重実行**: caller が `pre-commit` を導入しても、`python-test` の ruff と `reviewdog-python` は止めず、二重実行を許容する。期限は、caller が `pre-commit` を必須チェックにして、`pre-commit` が通る状態で 1 回以上マージできた時点まで。
+- **削除の条件**: 上の期限後に、caller で `pre-commit` の hook が ruff を含み、`python-test` の ruff と結果が食い違わないことを確認できたら、caller 側で重複する lint の呼び出し（差分コメントが不要な `reviewdog-*`）を外してよい。差分コメントが要るなら残す。`python-test` 内の ruff は rev を読むので版は揃っており、削除対象にしない。
 
 ### gitleaks
 

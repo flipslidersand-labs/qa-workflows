@@ -19,7 +19,8 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 echo "gh $*" >> "$GH_LOG"
 case "$1 $2" in
-  "pr list")  if [[ " $* " == *"dependabot/${LIST_KIND}-pending"* ]]; then echo 7; fi ;;
+  "pr list")  [ "${LIST_FAIL:-0}" = 1 ] && exit 1
+              if [[ " $* " == *"dependabot/${LIST_KIND}-pending"* ]]; then echo 7; fi ;;
   "pr view")  prog=""; while [ $# -gt 0 ]; do [ "$1" = "--jq" ] && prog="$2"; shift; done
               jq -r "$prog" <<<"$SCEN_JSON" ;;
   "pr merge") [ "${MERGE_FAIL:-0}" = 1 ] && exit 1 || exit 0 ;;
@@ -44,7 +45,7 @@ old='"createdAt":"2020-01-01T00:00:00Z"'
 ok='{"status":"COMPLETED","conclusion":"SUCCESS"}'
 ng='{"status":"COMPLETED","conclusion":"FAILURE"}'
 run='{"status":"IN_PROGRESS","conclusion":null}'
-j() { echo "{$old,\"labels\":$2,\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"${3:-CLEAN}\",\"statusCheckRollup\":$1}"; }
+j() { echo "{$old,\"labels\":$2,\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"${3:-CLEAN}\",\"author\":{\"login\":\"${4:-app/dependabot}\"},\"headRefOid\":\"abc123\",\"statusCheckRollup\":$1}"; }
 
 scenario "緑 patch → squash マージ(--auto なし) + promoted ラベル" patch "$(j "[$ok]" '[]')" \
   'pr merge 7 --repo o/r --squash' 'pr merge .*--auto'
@@ -73,6 +74,22 @@ scenario "BEHIND 解消(実行中に戻った) → behind を外す" patch "$(j 
   'remove-label dependabot/behind' 'pr merge'
 scenario "赤 + BEHIND → ci-red のみ(behind は付けない)" patch "$(j "[$ng]" '[]' BEHIND)" \
   'add-label dependabot/ci-red' 'add-label dependabot/behind|pr merge'
+
+scenario "判定時の headRefOid を --match-head-commit に渡す" patch "$(j "[$ok]" '[]')" \
+  'pr merge 7 --repo o/r --squash --match-head-commit abc123' ''
+scenario "dependabot 以外の作成者 → マージしない" patch "$(j "[$ok]" '[]' CLEAN someone)" \
+  'pr view 7' 'pr merge|pr edit'
+scenario "dependabot[bot] 表記でもマージする" patch "$(j "[$ok]" '[]' CLEAN 'dependabot[bot]')" \
+  'pr merge 7' ''
+
+# gh pr list の失敗で step が赤(非 0)になる
+: > "$tmp/log"
+if PATH="$tmp/bin:$PATH" GH_LOG="$tmp/log" LIST_KIND=patch LIST_FAIL=1 SCEN_JSON="$(j "[$ok]" '[]')" \
+  GITHUB_REPOSITORY=o/r GH_TOKEN=x DRY_RUN=false bash "$tmp/step.sh" >/dev/null 2>&1; then
+  printf 'FAIL gh pr list 失敗でも step が成功した\n'; fail=1
+else
+  echo "ok   gh pr list 失敗 → step が失敗"
+fi
 
 # dry-run は書き込み系を一切呼ばない
 : > "$tmp/log"

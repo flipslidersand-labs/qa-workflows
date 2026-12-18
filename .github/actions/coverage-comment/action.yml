@@ -1,6 +1,7 @@
 name: coverage-comment
 description: >-
-  PR に coverage コメントを投稿する。marker `<!-- qa-workflows-coverage-comment -->` の
+  PR に coverage コメントを投稿する。言語・working-directory ごとの marker
+  （`<!-- qa-workflows-coverage-comment:lang=...;wd=... -->`）が付いた github-actions[bot] の
   既存コメントがあれば更新する。呼び出し側の job に pull-requests: write が要る
   （無いと 403 で失敗する。step 側で continue-on-error: true を付けて使う）
 
@@ -46,4 +47,5 @@ runs:
             workingDirectory: process.env.COV_WORKING_DIRECTORY,
             error: process.env.COV_ERROR,
           });
-          await lib.upsert({ github, context, body });
+          const marker = lib.markerFor(process.env.COV_LANGUAGE, process.env.COV_WORKING_DIRECTORY);
+          await lib.upsert({ github, context, body, marker });

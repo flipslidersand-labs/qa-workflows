@@ -47,7 +47,7 @@ jobs:
           cache: ${{ runner.environment == 'github-hosted' }}
 
       - uses: reviewdog/action-golangci-lint@284129a3ac23bc5d8ac1522e0b6511df74a8836d # v2
-        continue-on-error: true
+        continue-on-error: ${{ !inputs.fail-on-error }}
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           reporter: github-pr-review

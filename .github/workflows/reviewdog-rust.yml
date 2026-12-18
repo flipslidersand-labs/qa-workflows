@@ -58,7 +58,7 @@ jobs:
       # reviewdog/action-clippy は存在しない（#774 実装時の誤り）。
       # 実在する giraffate/clippy-action（reviewdog 連携済み）を使う
       - uses: giraffate/clippy-action@13b9d32482f25d29ead141b79e7e04e7900281e0 # v1
-        continue-on-error: true
+        continue-on-error: ${{ !inputs.fail-on-error }}
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           reporter: github-pr-review

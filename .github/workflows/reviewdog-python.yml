@@ -14,6 +14,12 @@ on:
           （Phase後半で true に切り替える運用を想定 #774）
         type: boolean
         default: false
+      strict-ruff:
+        description: >-
+          true なら ruff の起動失敗・設定破損で job を落とす。lint の指摘では
+          落とさない。qa-workflows の smoke 用（caller は通常渡さない）
+        type: boolean
+        default: false
       runner:
         description: >-
           実行 runner。未指定なら vars.GATE_RUNNER を使う
@@ -50,15 +56,25 @@ jobs:
       # reviewdog/action-ruff は存在しない（#774 実装時の誤り）。ruff は
       # reviewdog 連携用の rdjson 出力形式をネイティブサポートしているため、
       # reviewdog CLI に直接パイプする
+      # ruff の実行と reviewdog の投稿を分ける。--exit-zero なので lint の指摘では
+      # 落ちず、ruff が起動できない・設定が壊れているときだけ失敗する。
+      # 既定（strict-ruff: false）ではその失敗でも job を落とさない（従来どおり）。
+      # strict-ruff: true のときだけ step の失敗が job に伝わる（smoke 用）
+      - name: ruff (rdjson)
+        continue-on-error: ${{ !inputs.strict-ruff }}
+        working-directory: ${{ inputs.working-directory }}
+        run: ruff check --output-format=rdjson --exit-zero . > "$RUNNER_TEMP/ruff-rdjson.json"
+
       - name: ruff (reviewdog)
-        continue-on-error: true
+        continue-on-error: ${{ !inputs.fail-on-error }}
         working-directory: ${{ inputs.working-directory }}
         env:
           REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ruff check --output-format=rdjson . | reviewdog \
+          reviewdog \
             -f=rdjson \
             -name=ruff \
             -reporter=github-pr-review \
             -filter-mode=added \
-            -fail-level=${{ inputs.fail-on-error && 'error' || 'none' }}
+            -fail-level=${{ inputs.fail-on-error && 'error' || 'none' }} \
+            < "$RUNNER_TEMP/ruff-rdjson.json"
