@@ -95,7 +95,7 @@ jobs:
         env:
           FAIL_ON_VULN: ${{ inputs.fail-on-vuln }}
         run: |
-          pip install pip-audit --quiet
+          pip install "pip-audit==2.10.1" --quiet
           args=(--vulnerability-service pypi --format columns)
           # requirements.txt があればそれを、無ければ pyproject.toml のプロジェクト(project_path)を監査する。
           # どちらも無ければ warning を出し、従来どおり実行環境を監査する
