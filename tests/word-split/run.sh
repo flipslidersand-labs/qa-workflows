@@ -32,7 +32,9 @@ if grep -qF -- 'pytest "${TEST_PATH_ARR[@]}" ${{ inputs.pytest-args }}' "$WF/pyt
 fi
 chk python-test.yml '> "$RUNNER_TEMP/pytest-args.bin"'
 # workflow と同じく bash -e・一時ファイル経由(shlex の失敗で step が落ちる)
-sh_new() { (cd "$TMPD" && PYTEST_ARGS="$1" RUNNER_TEMP="$TMPD" bash -e -c 'python3 -c '"'"'import os,shlex,sys; sys.stdout.write("".join(a + "\0" for a in shlex.split(os.environ["PYTEST_ARGS"])))'"'"' > "$RUNNER_TEMP/pytest-args.bin"; mapfile -d "" -t ARR < "$RUNNER_TEMP/pytest-args.bin"; show() { printf "<%s>" "$@"; echo; }; show pre ${ARR[@]+"${ARR[@]}"} post' 2>/dev/null); }
+SHOW_OK='show pre ${ARR[@]+"${ARR[@]}"} post'
+SHOW_BAD='show pre ${ARR[@]+${ARR[@]}} post' # 退行版 (unquote)。検査が赤になることの確認用
+sh_new() { (cd "$TMPD" && PYTEST_ARGS="$1" RUNNER_TEMP="$TMPD" bash -e -c 'python3 -c '"'"'import os,shlex,sys; sys.stdout.write("".join(a + "\0" for a in shlex.split(os.environ["PYTEST_ARGS"])))'"'"' > "$RUNNER_TEMP/pytest-args.bin"; mapfile -d "" -t ARR < "$RUNNER_TEMP/pytest-args.bin"; show() { printf "<%s>" "$@"; echo; }; '"${2:-$SHOW_OK}" 2>/dev/null); }
 same_sh() { # name value expected_argv
   n="$(sh_new "$2")"
   if [ "$n" = "$3" ]; then echo "ok   shlex  $1: $n"; else echo "FAIL shlex $1: got=$n want=$3"; fail=1; fi
@@ -43,8 +45,13 @@ same_sh empty "" "<pre><post>"
 same_sh multi-cov "--cov=a --cov=b" "<pre><--cov=a><--cov=b><post>"
 same_sh empty-arg '-k ""' "<pre><-k><><post>"
 same_sh plugin "-p no:asyncio" "<pre><-p><no:asyncio><post>"
+# glob は実際に展開されうるよう、cwd (TMPD) に .txt を作ってから検査する
+touch "$TMPD/a.txt" "$TMPD/b.txt"
 n="$(sh_new '*.txt')"
 if [ "$n" = "<pre><*.txt><post>" ]; then echo "ok   shlex no-glob: $n"; else echo "FAIL shlex glob: $n"; fail=1; fi
+# unquote に退行した展開 (引用符なし) では glob が展開され、上の期待値と食い違う
+n="$(sh_new '*.txt' "$SHOW_BAD")"
+if [ "$n" != "<pre><*.txt><post>" ]; then echo "ok   shlex glob-mutant 検出: $n"; else echo "FAIL shlex glob-mutant が検出されない: $n"; fail=1; fi
 n="$(sh_new '$HOME')"
 if [ "$n" = '<pre><$HOME><post>' ]; then echo "ok   shlex no-dollar: $n"; else echo "FAIL shlex dollar: $n"; fail=1; fi
 # 引用符の不整合は step を落とす(引数を黙って捨てて pytest を走らせない)
