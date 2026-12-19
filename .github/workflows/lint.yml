@@ -127,7 +127,7 @@ jobs:
           PATH="$RUNNER_TEMP/dpc-venv/bin:$PATH" bash tests/dep-policy-check/run.sh
 
       - name: Audit tests (sha-reach / dependabot)
-        run: node --test tests/audit-sha-reach/audit-sha-reach.test.mjs tests/audit-dependabot/audit-dependabot.test.mjs
+        run: node --test tests/audit-sha-reach/audit-sha-reach.test.mjs tests/audit-dependabot/audit-dependabot.test.mjs tests/audit-file-content/audit-file-content.test.mjs
 
       # 追加ツール不要の検査は tests/<名前>/run*.sh を足すだけで走る(#211)。
       # 追加ツールが要る検査は tests/<名前>/NEEDS_TOOLS(要るツール名 1 行)を置き、専用 step で呼ぶ。

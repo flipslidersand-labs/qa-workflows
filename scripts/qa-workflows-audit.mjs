@@ -18,6 +18,7 @@
  * "needs-review" として出すだけに留める。
  */
 import { execSync } from "child_process";
+import { getFileContent as getFileContentWith } from "./audit-file-content.mjs";
 import { extractPinnedShas, checkPins } from "./audit-sha-reach.mjs";
 import {
   BASE_COMMIT,
@@ -92,13 +93,8 @@ function listWorkflowFiles(repo, branch) {
   );
 }
 
-function getFileContent(repo, branch, path) {
-  return ghOrDefault(
-    `api repos/${repo}/contents/${path}?ref=${branch} --jq '.content' | base64 -d`,
-    (x) => x,
-    "",
-  );
-}
+const getFileContent = (repo, branch, path) =>
+  getFileContentWith(repo, branch, path, gh);
 
 const issueTitle = (lang) => `qa-workflows reusable workflow (${lang}) 導入`;
 
