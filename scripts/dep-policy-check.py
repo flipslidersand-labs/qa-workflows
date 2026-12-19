@@ -8,8 +8,8 @@ actual versions found in package.json / pyproject.toml.
 
 Exit codes:
   0  no drift
-  1  drift detected  (CI: use continue-on-error: true)
-  2  expired override detected
+  1  drift detected (missing / mismatch / expired override)
+  2  abnormal (profile or policy dir not found, invalid YAML, invalid expires, exception)
 """
 import argparse
 import json
@@ -23,7 +23,7 @@ try:
     import yaml
 except ImportError:
     print("error: PyYAML not installed — run: pip install pyyaml", file=sys.stderr)
-    sys.exit(1)
+    sys.exit(2)
 
 
 # ---------------------------------------------------------------------------
@@ -43,8 +43,10 @@ def _read_node_versions(repo_root: Path) -> dict[str, set[str]]:
             continue
         for section in ("devDependencies", "dependencies"):
             for name, ver in data.get(section, {}).items():
-                # strip semver range prefix (^, ~, >=, <=)
-                cleaned = re.sub(r"^[\^~>=<v]+", "", ver)
+                # strip semver range prefix (^, ~, >=, v). 上限・除外 (<, <=, !=) は
+                # 基準値と一致扱いにしないため、そのまま残す
+                ver = ver.strip()
+                cleaned = ver if ver.startswith(("<", "!")) else re.sub(r"^[\^~>=v]+", "", ver)
                 versions.setdefault(name, set()).add(cleaned)
     return versions
 
@@ -61,9 +63,13 @@ def _read_python_versions(repo_root: Path) -> dict[str, set[str]]:
     for opt_list in proj.get("optional-dependencies", {}).values():
         all_deps.extend(opt_list)
     for dep in all_deps:
-        m = re.match(r"([\w\-]+)[><=!~^]+([\d.]+)", dep)
+        m = re.match(r"\s*([\w.\-]+)\s*(?:\[[^\]]*\])?\s*([><=!~^]+)\s*([\d.]+)", dep)
         if m:
-            versions.setdefault(m.group(1), set()).add(m.group(2))
+            op, ver = m.group(2), m.group(3)
+            # 上限・除外 (<, <=, !=) は基準値と一致扱いにしない
+            if op.startswith(("<", "!")):
+                ver = op + ver
+            versions.setdefault(m.group(1), set()).add(ver)
     return versions
 
 
@@ -83,7 +89,7 @@ def _load_profile(policy_dir: Path, name: str) -> dict:
     path = policy_dir / "profiles" / f"{name}.yaml"
     if not path.exists():
         print(f"error: profile not found: {path}", file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
     return yaml.safe_load(path.read_text()) or {}
 
 
@@ -94,7 +100,7 @@ def _load_profile(policy_dir: Path, name: str) -> dict:
 def _ecosystem(profile_name: str) -> str:
     if "node" in profile_name:
         return "node"
-    if "python" in profile_name or "py" in profile_name:
+    if "py" in profile_name:  # "python" も含む
         return "python"
     return "unknown"
 
@@ -144,53 +150,49 @@ def check(repo_root: Path, policy_dir: Path) -> int:
         found = sorted(actual.get(tool, set()))
         actual_ver = ", ".join(found) if found else "—"
 
-        # If override present, use override version as "expected actual"
-        if override:
-            ov = override.get("version", "")
-            reason = override.get("reason", "(no reason)")
-            expires_raw = override.get("expires")
-            issue = override.get("related_issue", "")
-
-            expired = False
-            if expires_raw:
-                try:
-                    exp_date = date.fromisoformat(str(expires_raw))
-                    if today > exp_date:
-                        expired = True
-                        expired_count += 1
-                except ValueError:
-                    pass
-
-            tag = "EXPIRED" if expired else "override"
-            # override の版と実際の版を比べる（欠落・食い違いはドリフト）
-            if not found:
-                ov_status = "missing"
-                drift_count += 1
-            elif any(v != str(ov) for v in found):
-                ov_status = "DRIFT"
-                drift_count += 1
-            else:
-                ov_status = "ok"
-            print(
-                f"  {tool:<20} baseline={baseline_ver}  override={ov}  "
-                f"actual={actual_ver}  [{tag}] {ov_status}"
-            )
-            print(f"    reason: {reason}")
-            if expires_raw:
-                marker = " ← EXPIRED" if expired else ""
-                print(f"    expires: {expires_raw}{marker}")
-            if issue:
-                print(f"    issue: {issue}")
+        # override があれば、その版を「期待する実際の版」にする
+        expected = str(override.get("version", "")) if override else str(baseline_ver)
+        if not found:
+            status = "missing"
+        elif any(v != expected for v in found):
+            status = "DRIFT"
         else:
-            if not found:
-                status = "missing"
-                drift_count += 1
-            elif any(v != str(baseline_ver) for v in found):
-                status = "DRIFT"
-                drift_count += 1
-            else:
-                status = "ok"
+            status = "ok"
+        if status != "ok":
+            drift_count += 1
+
+        if not override:
             print(f"  {tool:<20} baseline={baseline_ver}  actual={actual_ver}  {status}")
+            continue
+
+        reason = override.get("reason", "(no reason)")
+        expires_raw = override.get("expires")
+        issue = override.get("related_issue", "")
+        expired = False
+        if expires_raw:
+            try:
+                exp_date = date.fromisoformat(str(expires_raw))
+            except ValueError:
+                print(
+                    f"error: {tool}: invalid expires '{expires_raw}' (YYYY-MM-DD)",
+                    file=sys.stderr,
+                )
+                return 2
+            if today > exp_date:
+                expired = True
+                expired_count += 1
+
+        tag = "EXPIRED" if expired else "override"
+        print(
+            f"  {tool:<20} baseline={baseline_ver}  override={expected}  "
+            f"actual={actual_ver}  [{tag}] {status}"
+        )
+        print(f"    reason: {reason}")
+        if expires_raw:
+            marker = " ← EXPIRED" if expired else ""
+            print(f"    expires: {expires_raw}{marker}")
+        if issue:
+            print(f"    issue: {issue}")
 
     print()
     if drift_count == 0 and expired_count == 0:
@@ -198,7 +200,7 @@ def check(repo_root: Path, policy_dir: Path) -> int:
         return 0
     if expired_count > 0:
         print(f"result: {drift_count} drift, {expired_count} expired override(s)")
-        return 2
+        return 1
     print(f"result: {drift_count} drift")
     return 1
 
@@ -229,9 +231,14 @@ def main() -> None:
 
     if not policy_dir.exists():
         print(f"error: policy dir not found: {policy_dir}", file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
 
-    sys.exit(check(repo_root, policy_dir))
+    try:
+        rc = check(repo_root, policy_dir)
+    except Exception as e:  # 異常終了は drift(1) と区別して 2
+        print(f"error: {type(e).__name__}: {e}", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(rc)
 
 
 if __name__ == "__main__":

@@ -152,6 +152,17 @@ WIF 未設定なら review・投稿を skip し、job は緑のまま notice を
 
 `go-test` / `reviewdog-go` の `setup-go` cache は github-hosted のみ有効（self-hosted では無効、#88）。
 
+キャッシュ・toolchain の置き場は job ごとの `RUNNER_TEMP` 配下に分ける（#255）。共有のホームに置くと、別 job の build.rs・proc-macro・フックなどが差し替えた実行物を後続 job が使いうるため。速度のために共有を残すものは無い。
+
+| workflow | 分離する環境変数 |
+|---|---|
+| `reviewdog-rust` / `rust-test` | `CARGO_HOME` / `RUSTUP_HOME`（rustup も RUNNER_TEMP に入れる） |
+| `go-test` / `reviewdog-go` | `GOCACHE` / `GOMODCACHE` |
+| `pre-commit` | `PRE_COMMIT_HOME` / `PIP_CACHE_DIR` |
+| `python-test` | `PIP_CACHE_DIR` |
+
+self-hosted では毎 job で再取得するため初回は遅くなる。github-hosted の cache の key・input は変えていない。
+
 ### pre-commit
 
 caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff-on-failure` で全ファイルに実行する（言語共通）。フックの版は caller の `.pre-commit-config.yaml` が正本。pre-commit 本体の版は workflow 内で `==` 固定。reusable 側は permissions を持たない。caller は `contents: read` を宣言する。job id は `pre-commit`（推奨 caller job id も `pre-commit`）。
@@ -163,7 +174,7 @@ caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff
 | `runner` | `""` | 通常渡さない（空なら `vars.GATE_RUNNER`） |
 | `timeout-minutes` | `15` | job の最大実行時間 |
 
-`~/.cache/pre-commit` の GitHub cache は github-hosted のみ有効（self-hosted は NFS 共有で競合し冗長なため無効。`python-test` の pip cache と同じ扱い）。
+`PRE_COMMIT_HOME`（`RUNNER_TEMP/pre-commit`）の GitHub cache は github-hosted のみ有効（self-hosted は NFS 共有で競合し冗長なため無効。`python-test` の pip cache と同じ扱い）。
 
 #### pre-commit と言語別 lint の役割分担・移行（#94）
 
