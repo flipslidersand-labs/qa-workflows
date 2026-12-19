@@ -101,4 +101,37 @@ printf '[project]\nname = "x"\ndependencies = ["ruff >= 0.11.13", "black==24.12.
 printf 'dependency_profile: python-t2@1\n' > "$TMP/r/dep-policy.yaml"
 run_case python-extras-drift 1
 
+# 8. #271: > は基準値を含まないので一致扱いにしない
+fresh; pkg . 5.9.3 3.6.2 ">9.31.0"
+printf 'dependency_profile: node-t2@1\n' > "$TMP/r/dep-policy.yaml"
+run_case range-gt-not-match 1
+
+# 9. #271: python の pre-release / local 接尾辞・複合指定は一致扱いにしない
+fresh
+printf '[project]\nname = "x"\ndependencies = ["ruff==0.11.13rc1", "black==24.12.0", "pytest>=8.4.1"]\n' > "$TMP/r/pyproject.toml"
+printf 'dependency_profile: python-t2@1\n' > "$TMP/r/dep-policy.yaml"
+run_case python-prerelease-not-match 1
+
+fresh
+printf '[project]\nname = "x"\ndependencies = ["ruff==0.11.13+local1", "black==24.12.0", "pytest>=8.4.1"]\n' > "$TMP/r/pyproject.toml"
+printf 'dependency_profile: python-t2@1\n' > "$TMP/r/dep-policy.yaml"
+run_case python-local-not-match 1
+
+fresh
+printf '[project]\nname = "x"\ndependencies = ["ruff>=0.11.13", "black==24.12.0", "pytest>=8.4.1,!=8.4.1"]\n' > "$TMP/r/pyproject.toml"
+printf 'dependency_profile: python-t2@1\n' > "$TMP/r/dep-policy.yaml"
+run_case python-compound-not-match 1
+
+# 9b. 環境マーカー付きの単純指定は従来どおり一致
+fresh
+printf '[project]\nname = "x"\ndependencies = ["ruff>=0.11.13 ; python_version >= \\"3.9\\"", "black==24.12.0", "pytest>=8.4.1"]\n' > "$TMP/r/pyproject.toml"
+printf 'dependency_profile: python-t2@1\n' > "$TMP/r/dep-policy.yaml"
+run_case python-marker-match 0
+
+# 10. #271: 壊れた package.json は黙って飛ばさず異常終了(2)
+fresh; pkg . 5.9.3 3.6.2 9.31.0
+mkdir -p "$TMP/r/sub"; printf '{broken' > "$TMP/r/sub/package.json"
+printf 'dependency_profile: node-t2@1\n' > "$TMP/r/dep-policy.yaml"
+run_case broken-package-json 2
+
 exit $fail
