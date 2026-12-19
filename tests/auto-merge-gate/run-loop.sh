@@ -45,7 +45,8 @@ old='"createdAt":"2020-01-01T00:00:00Z"'
 ok='{"status":"COMPLETED","conclusion":"SUCCESS"}'
 ng='{"status":"COMPLETED","conclusion":"FAILURE"}'
 run='{"status":"IN_PROGRESS","conclusion":null}'
-j() { echo "{$old,\"labels\":$2,\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"${3:-CLEAN}\",\"author\":{\"login\":\"${4:-app/dependabot}\"},\"headRefOid\":\"abc123\",\"statusCheckRollup\":$1}"; }
+dep='[{"authors":[{"login":"dependabot[bot]"}]}]'
+j() { echo "{$old,\"labels\":$2,\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"${3:-CLEAN}\",\"author\":{\"login\":\"${4:-app/dependabot}\"},\"headRefOid\":\"abc123\",\"commits\":${5:-$dep},\"statusCheckRollup\":$1}"; }
 
 scenario "緑 patch → squash マージ(--auto なし) + promoted ラベル" patch "$(j "[$ok]" '[]')" \
   'pr merge 7 --repo o/r --squash' 'pr merge .*--auto'
@@ -79,6 +80,17 @@ scenario "判定時の headRefOid を --match-head-commit に渡す" patch "$(j 
   'pr merge 7 --repo o/r --squash --match-head-commit abc123' ''
 scenario "dependabot 以外の作成者 → マージしない" patch "$(j "[$ok]" '[]' CLEAN someone)" \
   'pr view 7' 'pr merge|pr edit'
+scenario "人の commit が混ざる → マージしない" patch \
+  "$(j "[$ok]" '[]' CLEAN app/dependabot '[{"authors":[{"login":"dependabot[bot]"}]},{"authors":[{"login":"someone"}]}]')" \
+  'pr view 7' 'pr merge|pr edit'
+scenario "commit の作者ログインが不明 → マージしない" patch \
+  "$(j "[$ok]" '[]' CLEAN app/dependabot '[{"authors":[{"login":null}]}]')" \
+  'pr view 7' 'pr merge|pr edit'
+scenario "commit が 0 件 → マージしない" patch "$(j "[$ok]" '[]' CLEAN app/dependabot '[]')" \
+  'pr view 7' 'pr merge|pr edit'
+scenario "全 commit が dependabot(複数) → マージする" patch \
+  "$(j "[$ok]" '[]' CLEAN app/dependabot '[{"authors":[{"login":"dependabot[bot]"}]},{"authors":[{"login":"dependabot[bot]"}]}]')" \
+  'pr merge 7' ''
 scenario "dependabot[bot] 表記でもマージする" patch "$(j "[$ok]" '[]' CLEAN 'dependabot[bot]')" \
   'pr merge 7' ''
 
