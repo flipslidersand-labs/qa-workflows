@@ -134,15 +134,78 @@ test("両方欠落(reusable を使わない独自実装/未使用)は対象外�
   assert.equal(r.ok, true);
 });
 
-test("SHA が 404 は stale にも unknown にもしない / API 例外は unknown", () => {
+test("404 の ref(@v1・短縮 SHA・40 桁 SHA)は unreachable に出す / API 例外は unknown", () => {
   const r = judgeDependabotCaller(
+    { uses: [triage("v1"), promoter("5f38244")] },
+    fetchBy({ v1: null, "5f38244": undefined }),
+  );
+  assert.deepEqual(r.unreachable, [
+    { role: "triage", ref: "v1" },
+    { role: "promoter", ref: "5f38244" },
+  ]);
+  assert.equal(r.ok, false);
+  const r2 = judgeDependabotCaller(
     { uses: [triage(OLD), promoter(NEW)] },
     fetchBy({ [OLD]: null, [NEW]: new Error("net") }),
   );
-  assert.equal("unreachable" in r, false);
-  assert.deepEqual(r.unknown, [{ role: "promoter", ref: NEW }]);
-  assert.deepEqual(r.stale, []);
-  assert.equal(r.ok, false);
+  assert.deepEqual(r2.unreachable, [{ role: "triage", ref: OLD }]);
+  assert.deepEqual(r2.unknown, [{ role: "promoter", ref: NEW }]);
+  assert.deepEqual(r2.stale, []);
+  assert.equal(r2.ok, false);
+});
+
+// 複数リポ(--repo なし)で実行する偽 gh。リポ a は @v1 を固定する caller を持ち(compare は 404)、
+// 未導入なので --apply なら Issue 作成の対象。リポ b は workflows 一覧が 500 で失敗する(failB)。
+function runAuditMulti({ failB }) {
+  const dir = mkdtempSync(join(tmpdir(), "audit-fake-gh-"));
+  const log = join(dir, "calls.log");
+  const gh = join(dir, "gh");
+  const caller =
+    "jobs:\n  t:\n    uses: flipslidersand-labs/qa-workflows/.github/workflows/dependabot-auto-merge.yml@v1\n" +
+    "  p:\n    uses: flipslidersand-labs/qa-workflows/.github/workflows/dependabot-auto-merge-minor.yml@main\n";
+  writeFileSync(
+    gh,
+    [
+      "#!/bin/bash",
+      `echo "$*" >> "${log}"`,
+      'case "$*" in',
+      `  "repo list flipslidersand-labs "*) echo '[{"name":"o/a","branch":"main"},{"name":"o/b","branch":"main"}]' ;;`,
+      '  "repo list "*) echo "[]" ;;',
+      '  *"compare/"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;',
+      failB ? '  *"repos/o/b/contents/.github/workflows"*) echo "HTTP 500" >&2; exit 1 ;;' : "",
+      '  *"repos/o/b/contents/.github/workflows"*) echo \'["ci.yml"]\' ;;',
+      '  *"contents/.github/workflows/dependabot-auto-merge.yml"*) printf "%s" \'' + caller.replace(/'/g, "") + "' | base64 ;;",
+      '  *"contents/.github/workflows/ci.yml"*) printf "name: ci" | base64 ;;',
+      '  *"repos/o/a/contents/.github/workflows"*) echo \'["ci.yml","dependabot-auto-merge.yml"]\' ;;',
+      '  *"contents?ref"*) echo \'["go.mod"]\' ;;',
+      '  "issue list"*) echo "[]" ;;',
+      '  "issue create"*) echo https://example.invalid/new ;;',
+      '  *) echo "[]" ;;',
+      "esac",
+    ].join("\n"),
+  );
+  chmodSync(gh, 0o755);
+  const r = spawnSync(process.execPath, [AUDIT, "--apply"], {
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+  });
+  const calls = existsSync(log) ? readFileSync(log, "utf8") : "";
+  return { status: r.status, calls, out: r.stdout + r.stderr };
+}
+
+test("audit(複数リポ): 404 になる @v1 の ref が出力に出る", () => {
+  const r = runAuditMulti({ failB: false });
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /o\/a: dependabot 自動マージ caller 要更新: triage @v1 到達不能\(404\)/);
+  assert.match(r.out, /dependabot caller needing update .*: 1\b/);
+  assert.match(r.calls, /issue create/); // 全リポ成功なら副作用は実行される(失敗側テストの対照)
+});
+
+test("audit --apply(複数リポ): 後ろのリポで API 失敗なら、先のリポの副作用も実行しない", () => {
+  const r = runAuditMulti({ failB: true });
+  assert.notEqual(r.status, 0);
+  assert.match(r.calls, /repos\/o\/b\/contents/);
+  assert.doesNotMatch(r.calls, /issue create/);
 });
 
 test("detectSelfAutoMerge: 自前の gh --auto / enablePullRequestAutoMerge を検出、コメント行は除外", () => {
