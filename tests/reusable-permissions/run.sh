@@ -16,6 +16,25 @@ check allowed-passes      0 "$F/allowed.yml"
 check empty-reason-fails  1 "$F/bad-empty-reason.yml"
 check non-reusable-ignored 0 "$F/non-reusable.yml"
 check mixed-fails         1 "$F/ok-reusable.yml" "$F/bad-job.yml"
+# on: の書き方違い(文字列・配列・dict・インデント 4・引用符)でも reusable として検査される(固定データは tmp に作る)
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mk() { # name on-block...  (permissions を持つ reusable を作る)
+  n="$1"; shift
+  { printf '%s\n' "$@"; printf 'permissions:\n  contents: read\njobs:\n  j:\n    runs-on: x\n    steps: []\n'; } > "$T/$n.yml"
+}
+mk on-string 'on: workflow_call'
+mk on-array 'on: [push, workflow_call]'
+mk on-array-block 'on:' '  - push' '  - workflow_call'
+mk on-dict-inline 'on: {workflow_call: {}}'
+mk on-indent4 'on:' '    workflow_call:' '        inputs: {}'
+mk on-quoted '"on":' "  'workflow_call':"
+for n in on-string on-array on-array-block on-dict-inline on-indent4 on-quoted; do
+  check "form-$n-detected" 1 "$T/$n.yml"
+done
+mk not-reusable 'on:' '  push:' '    branches: [workflow_call_x]'
+check not-reusable-ignored 0 "$T/not-reusable.yml"
+mk not-reusable-str 'on: push'
+check not-reusable-string-ignored 0 "$T/not-reusable-str.yml"
 # 実際の workflow は 0 件
 check repo-workflows      0 "$ROOT"/.github/workflows/*.yml
 exit $fail
