@@ -82,8 +82,14 @@ jobs:
           rc=0
           python .qa-workflows/scripts/dep-policy-check.py \
             --policy-dir .qa-workflows/dependency-policy || rc=$?
-          if [ "$rc" -ne 0 ]; then
+          # 0=一致 / 1=drift / 2=異常（profile・policy 不在、不正 YAML・expires、例外）
+          if [ "$rc" -eq 1 ]; then
             echo "::warning::dependency drift detected (exit ${rc})"
-            [ "$FAIL_ON_DRIFT" = "true" ] && exit "$rc"
+            if [ "$FAIL_ON_DRIFT" = "true" ]; then
+              exit "$rc"
+            fi
+          elif [ "$rc" -ne 0 ]; then
+            echo "::error::dep-policy check failed abnormally (exit ${rc})"
+            exit "$rc"
           fi
           exit 0
