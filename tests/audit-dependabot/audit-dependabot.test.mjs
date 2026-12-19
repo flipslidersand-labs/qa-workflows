@@ -143,15 +143,28 @@ test("404 の ref(@v1・短縮 SHA・40 桁 SHA)は unreachable に出す / API 
     { role: "triage", ref: "v1" },
     { role: "promoter", ref: "5f38244" },
   ]);
+  assert.equal(r.skippedSha, 0);
   assert.equal(r.ok, false);
+});
+
+test("40 桁 SHA の 404 は unreachable に出さず(audit-sha-reach の担当)、件数だけ skippedSha に数える", () => {
+  const r = judgeDependabotCaller({ uses: [triage(OLD), promoter(NEW)] }, fetchBy({ [OLD]: null, [NEW]: undefined }));
+  assert.deepEqual(r.unreachable, []);
+  assert.equal(r.skippedSha, 2);
+  assert.equal(r.ok, true);
+  // API 例外は従来どおり unknown
   const r2 = judgeDependabotCaller(
     { uses: [triage(OLD), promoter(NEW)] },
     fetchBy({ [OLD]: null, [NEW]: new Error("net") }),
   );
-  assert.deepEqual(r2.unreachable, [{ role: "triage", ref: OLD }]);
+  assert.deepEqual(r2.unreachable, []);
+  assert.equal(r2.skippedSha, 1);
   assert.deepEqual(r2.unknown, [{ role: "promoter", ref: NEW }]);
-  assert.deepEqual(r2.stale, []);
   assert.equal(r2.ok, false);
+  // SHA とタグ混在: タグだけ残る
+  const r3 = judgeDependabotCaller({ uses: [triage(OLD), promoter("v1")] }, fetchBy({ [OLD]: null, v1: null }));
+  assert.deepEqual(r3.unreachable, [{ role: "promoter", ref: "v1" }]);
+  assert.equal(r3.skippedSha, 1);
 });
 
 // 複数リポ(--repo なし)で実行する偽 gh。リポ a は @v1 を固定する caller を持ち(compare は 404)、
