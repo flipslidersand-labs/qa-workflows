@@ -273,6 +273,9 @@ async function main() {
       print(`🔧 ${repo}: dependabot 自動マージ caller 要更新: ${parts.join(", ")}`);
       dependabotIssues.push({ repo, ...d });
     }
+    if (d.applicable && d.skippedSha > 0) {
+      print(`ℹ️ ${repo}: dependabot caller の 40 桁 SHA の 404 ${d.skippedSha} 件は SHA 到達性の節で報告`);
+    }
 
     if (r.selfAutoMerge.length > 0) {
       const where = r.selfAutoMerge.map((h) => `${h.file}:${h.line}(${h.kind})`).join(", ");

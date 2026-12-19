@@ -48,7 +48,7 @@ export function judgeDependabotCaller({ uses }, fetchBaseStatus) {
     }
     if (status === null || status === undefined) {
       // 40 桁 SHA の 404 は audit-sha-reach が報告するので二重に出さない(#244)。件数だけ残す。
-      if (/^[0-9a-f]{40}$/i.test(ref)) res.skippedSha++;
+      if (/^[0-9a-f]{40}$/.test(ref)) res.skippedSha++;
       else res.unreachable.push({ role, ref }); // 404
       continue;
     }
