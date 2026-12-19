@@ -11,7 +11,7 @@ python3 scripts/check-reusable-permissions.py .github/workflows/*.yml   # reusab
 bash tests/smoke-inputs/run.sh                                 # smoke-test.yml の inputs 二重定義のずれ
 ```
 
-ほかの検査は `tests/<名前>/run*.sh`。追加のツールが要らない `run*.sh` は、置くだけで lint が走らせる。ツールが要る検査は `tests/<名前>/NEEDS_TOOLS`(lint は有無だけを見る)を置き、`.github/workflows/lint.yml` に専用の step を足す(#213)。`*.test.mjs` は NEEDS_TOOLS の有無に関係なく、専用の step が無いと lint が赤になる。
+ほかの検査は `tests/<名前>/run*.sh`。追加のツールが要らない `run*.sh` は、置くだけで lint が走らせる。ツールが要る `run*.sh` は `tests/<名前>/NEEDS_TOOLS`(空でよい印。lint は有無だけを見る)を置き、`.github/workflows/lint.yml` に専用の step を足す(#213)。`*.test.mjs` は印を置かず、専用の step が無いと lint が赤になる。
 
 ## 触るときの注意
 
