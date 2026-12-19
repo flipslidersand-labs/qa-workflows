@@ -34,6 +34,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # フック環境と pip のキャッシュを job ごとの一時領域(RUNNER_TEMP)に分ける。
+      # 共有の ~/.cache だと、別 job が置いたフック環境・wheel を後続 job が使いうる (#255)
+      - name: Isolate PRE_COMMIT_HOME / PIP_CACHE_DIR per job
+        run: |
+          echo "PRE_COMMIT_HOME=$RUNNER_TEMP/pre-commit" >> "$GITHUB_ENV"
+          echo "PIP_CACHE_DIR=$RUNNER_TEMP/pip-cache" >> "$GITHUB_ENV"
+
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ inputs.python-version }}
@@ -44,7 +51,7 @@ jobs:
         if: ${{ runner.environment == 'github-hosted' }}
         uses: actions/cache@v4
         with:
-          path: ~/.cache/pre-commit
+          path: ${{ runner.temp }}/pre-commit
           key: pre-commit-${{ runner.os }}-${{ inputs.python-version }}-${{ hashFiles(format('{0}/.pre-commit-config.yaml', inputs.working-directory)) }}
 
       - name: Install pre-commit

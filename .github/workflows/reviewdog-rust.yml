@@ -44,6 +44,34 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # rust-test.yml と同じ分離(#150・#202・#203)。CARGO_HOME・RUSTUP_HOME が runner 間で
+      # 共有されると、clippy 実行中の build.rs・proc-macro が共有の proxy を差し替え、
+      # 後続の別 job が実行しうる。job ごとの一時領域(RUNNER_TEMP)に分け、rustup もそこに入れる(#255)
+      - name: Isolate CARGO_HOME / RUSTUP_HOME per job
+        shell: bash
+        run: |
+          base="$RUNNER_TEMP/rust-home"
+          export CARGO_HOME="$base/cargo" RUSTUP_HOME="$base/rustup"
+          if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
+            # rustup-init を版固定で取り、固定の sha256 で照合してから実行する(#203)。
+            # 版を上げるときは版と両 sha256 を更新する。rust-test.yml と同じ値にそろえる。
+            rustup_ver="1.29.4"
+            case "$(uname -m)" in
+              x86_64) triple="x86_64-unknown-linux-gnu"; want="dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13" ;;
+              aarch64) triple="aarch64-unknown-linux-gnu"; want="62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125" ;;
+              *) echo "::error::rustup-init の sha256 が未登録の arch: $(uname -m)"; exit 1 ;;
+            esac
+            init="$RUNNER_TEMP/rustup-init"
+            curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail \
+              -o "$init" "https://static.rust-lang.org/rustup/archive/${rustup_ver}/${triple}/rustup-init"
+            echo "${want}  ${init}" | sha256sum -c -
+            chmod +x "$init"
+            "$init" --default-toolchain none --no-modify-path -y
+          fi
+          echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
+          echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ inputs.rust-version }}
