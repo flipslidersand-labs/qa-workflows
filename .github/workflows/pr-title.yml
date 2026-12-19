@@ -1,7 +1,7 @@
 name: PR Title (Reusable)
 
 # PR タイトルが Conventional Commits 形式か検査する reusable workflow。
-# 型リストは dev-platform の .commitlintrc.js (type-enum) と揃え、revert を追加:
+# 型リストは commitlint の type-enum と揃え、revert を追加:
 #   feat fix docs style refactor perf test chore ci build revert
 # 形式: <type>(<scope>)?(!)?: <subject>   例) feat(api): add health endpoint
 # 違反時は「正しい例」と修正コマンド(gh pr edit)をログと Summary に出す。

@@ -23,7 +23,7 @@ export function extractDependabotUses(content) {
 
 /**
  * 1リポの判定。uses: extractDependabotUses の結果(dependabot-auto-merge*.yml 全体分)、
- * qa-workflows の reusable を1つも使わないリポ(dev-platform の独自実装等)は対象外。
+ * qa-workflows の reusable を1つも使わないリポ(独自実装のもの等)は対象外。
  * fetchBaseStatus(ref) -> BASE_COMMIT...ref の compare status | null(404) | throw。
  * 戻り値: { applicable, missing: ['triage'|'promoter'], stale: [{role,ref,status}],
  *          unknown: [{role,ref}], ok }
