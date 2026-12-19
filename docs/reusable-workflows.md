@@ -139,6 +139,8 @@ PR の diff を Vertex AI（Workload Identity Federation 認証）でレビュ�
 | `ignore-paths` | `*.lock,*.sum,*.pb.go,*_generated.go` | 除外パターン |
 
 WIF 未設定なら review・投稿を skip し、job は緑のまま notice を出す。Vertex AI の API 失敗や、JSON 配列として読めない応答（```json 囲みは剥がして読む）は `::error::` で job を失敗させ、「指摘なし」とは投稿しない。
+`github.base_ref` が空のイベント（push・schedule 等）では差分を取れないため、`::warning::` で skip の理由を出してレビューしない（`git diff` 自体の失敗は job を失敗させる）。
+`fail-on-high` は助言用のゲートで、diff 内の指示や `max-diff-lines` を超えた位置への配置ですり抜けられる（仕組み上残る）。
 
 ### reviewdog-go / reviewdog-python / reviewdog-rust
 
