@@ -28,7 +28,10 @@ mk on-array-block 'on:' '  - push' '  - workflow_call'
 mk on-dict-inline 'on: {workflow_call: {}}'
 mk on-indent4 'on:' '    workflow_call:' '        inputs: {}'
 mk on-quoted '"on":' "  'workflow_call':"
-for n in on-string on-array on-array-block on-dict-inline on-indent4 on-quoted; do
+mk on-array-block-indent0 'on:' '- push' '- workflow_call'
+mk on-array-block-comment 'on:' '  - push' '  - workflow_call # コメント'
+mk on-dict-comment 'on:' '  workflow_call: # コメント'
+for n in on-string on-array on-array-block on-dict-inline on-indent4 on-quoted on-array-block-indent0 on-array-block-comment on-dict-comment; do
   check "form-$n-detected" 1 "$T/$n.yml"
 done
 mk not-reusable 'on:' '  push:' '    branches: [workflow_call_x]'
