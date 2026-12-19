@@ -19,6 +19,7 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 - pip の版固定の残り(ruff fallback・smoke の pytest)を == で固定する (#233)
 - `lint`: 検査の二重実行と効果のない NEEDS_TOOLS を削る (#242)
 - `lint`: 検査用 venv の pyyaml を 6.0.5 にそろえる (#245)
+- `refactor`: dependabot-auto-merge・coverage-comment・word-split の重複を減らす(挙動は変えない) (#267)
 
 #### Fixed
 - `dep-policy`: override・profile の @版・複数 package.json の誤合格を直す (#219)
@@ -41,6 +42,7 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 - `pre-deploy`: npm audit の脆弱性以外の失敗を緑にしない。fail-on-vuln=false の呼び出し元でも、lockfile 無し(ENOLOCK)・通信失敗・JSON でない出力は赤になる (#263)
 - `dep-policy`: 異常終了を drift と区別し、依存指定の解析の誤りを直す。終了コード 2(profile・policy 不在、不正 YAML・expires、例外)は fail-on-drift に関わらず赤になる。期限切れ override は 2 から 1(drift)に変わり、fail-on-drift=false では警告だけになる (#264)
 - `security`: reviewdog-rust ほかのキャッシュ・toolchain を job ごとの RUNNER_TEMP に分ける (#265)
+- `audit-dependabot`: 40 桁 SHA の 404 を到達不能の一覧から除く(SHA の到達性は audit-sha-reach が報告する) (#266)
 
 ### 2026-12-17
 
