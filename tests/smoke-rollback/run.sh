@@ -10,9 +10,9 @@ awk '/# END smoke-rollback-decide/{f=0} f{sub(/^          /,""); print} /# BEGIN
 awk '/# END smoke-check-loop/{f=0} f{sub(/^          /,""); print} /# BEGIN smoke-check-loop/{f=1}' "$YML" > "$TMP/loop.sh"
 [ -s "$TMP/loop.sh" ] || { echo "FAIL: health check ループが見つからない"; exit 1; }
 fail=0
-check() { # name expected CHECK_OUTCOME EXTRA_OUTCOME
+check() { # name expected CHECK_OUTCOME EXTRA_OUTCOME [EXTRA_CHECKS]
   : > "$TMP/out"
-  CHECK_OUTCOME="$3" EXTRA_OUTCOME="$4" GITHUB_OUTPUT="$TMP/out" bash "$TMP/decide.sh" >/dev/null
+  CHECK_OUTCOME="$3" EXTRA_OUTCOME="$4" EXTRA_CHECKS="${5:-}" GITHUB_OUTPUT="$TMP/out" bash "$TMP/decide.sh" >/dev/null
   got="$(cat "$TMP/out")"
   if [ "$got" = "rollback=$2" ]; then echo "ok   $1"; else echo "FAIL $1: expected rollback=$2 got '$got'"; fail=1; fi
 }
@@ -22,9 +22,30 @@ check health-fail          true  failure skipped
 check extra-fail           true  success failure
 check health-cancelled     true  cancelled skipped
 check extra-cancelled      true  success cancelled
+check extra-skipped-with-checks true success skipped "/a:200"
+check extra-success-with-checks false success success "/a:200"
+
+# extra-checks の行は最後の ':' で分ける(path に ':' を含んでよい)
+awk '/# END smoke-extra-loop/{f=0} f{sub(/^          /,""); print} /# BEGIN smoke-extra-loop/{f=1}' "$YML" > "$TMP/extra.sh"
+[ -s "$TMP/extra.sh" ] || { echo "FAIL: extra ループが見つからない"; exit 1; }
+mkdir "$TMP/bin"
+cat > "$TMP/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+for a in "$@"; do case "$a" in http*) echo "$a" >> "$CURL_LOG" ;; esac; done
+echo 200
+EOF
+chmod +x "$TMP/bin/curl"
+: > "$TMP/curl.log"
+PATH="$TMP/bin:$PATH" CURL_LOG="$TMP/curl.log" BASE_URL=http://x CHECKS='/api?t=10:00:200' \
+  bash "$TMP/extra.sh" >/dev/null
+rc=$?
+if [ "$rc" = 0 ] && [ "$(cat "$TMP/curl.log")" = 'http://x/api?t=10:00' ]; then
+  echo "ok   extra-path-with-colon"
+else
+  echo "FAIL extra-path-with-colon: rc=$rc url='$(cat "$TMP/curl.log")'"; fail=1
+fi
 
 # curl が --max-time を無視して 3 秒かかる偽物。TIMEOUT=2 なら 1 回で打ち切る。
-mkdir "$TMP/bin"
 cat > "$TMP/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 while [ $# -gt 0 ]; do

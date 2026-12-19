@@ -241,6 +241,7 @@ Docker build + 脆弱性スキャン + migration dry-run。
 ### smoke-test
 
 デプロイ後のヘルスチェック。失敗時は output `rollback=true` でロールバックをトリガーできる。
+`rollback` は health 失敗・extra-checks 失敗に加え、cancelled と「extra-checks 指定時に extra が実行されなかった場合」も true になる。
 output: `rollback`（true/false）、`status-code`。単体検証用に `workflow_dispatch` でも起動できる。
 
 | input | 既定 | 説明 |
