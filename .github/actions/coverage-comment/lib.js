@@ -1,5 +1,5 @@
 'use strict';
-// coverage comment の本文生成と upsert。action.yml の github-script から require する。
+// coverage comment の本文生成と upsert。action.yml の github-script から main() を呼ぶ。
 // tests/coverage-comment/run.sh が node で直接検査する。
 
 const MARKER_PREFIX = 'qa-workflows-coverage-comment';
@@ -42,4 +42,17 @@ async function upsert({ github, context, body, marker }) {
   return 'create';
 }
 
-module.exports = { markerFor, buildBody, upsert };
+// action.yml の github-script から呼ぶ入口。入力は COV_* の env から読む。
+async function main({ github, context, env = process.env }) {
+  const body = buildBody({
+    language: env.COV_LANGUAGE,
+    pct: env.COV_PCT,
+    threshold: env.COV_THRESHOLD,
+    workingDirectory: env.COV_WORKING_DIRECTORY,
+    error: env.COV_ERROR,
+  });
+  const marker = markerFor(env.COV_LANGUAGE, env.COV_WORKING_DIRECTORY);
+  return upsert({ github, context, body, marker });
+}
+
+module.exports = { markerFor, buildBody, upsert, main };
