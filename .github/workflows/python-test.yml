@@ -15,6 +15,12 @@ on:
         description: テスト実行ディレクトリ
         type: string
         default: "."
+      artifact-suffix:
+        description: >-
+          coverage artifact 名の末尾に付ける識別子。同じ run で本 workflow を
+          2 回以上呼ぶとき、呼び出しごとに別の値を渡す（空なら付けない）
+        type: string
+        default: ""
       test-path:
         description: pytest の対象パス
         type: string
@@ -222,7 +228,7 @@ jobs:
         if: ${{ always() && inputs.run-tests }}
         uses: actions/upload-artifact@v7
         with:
-          name: python-coverage-${{ github.sha }}
+          name: python-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
           path: ${{ inputs.working-directory }}/coverage.xml
           retention-days: 7
 

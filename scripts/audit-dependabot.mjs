@@ -26,10 +26,10 @@ export function extractDependabotUses(content) {
  * qa-workflows の reusable を1つも使わないリポ(dev-platform の独自実装等)は対象外。
  * fetchBaseStatus(ref) -> BASE_COMMIT...ref の compare status | null(404) | throw。
  * 戻り値: { applicable, missing: ['triage'|'promoter'], stale: [{role,ref,status}],
- *          unreachable: [{role,ref}], unknown: [{role,ref}], ok }
+ *          unknown: [{role,ref}], ok }
  */
 export function judgeDependabotCaller({ uses }, fetchBaseStatus) {
-  const res = { applicable: false, missing: [], stale: [], unreachable: [], unknown: [], ok: true };
+  const res = { applicable: false, missing: [], stale: [], unknown: [], ok: true };
   if (uses.length === 0) return res; // qa-workflows の caller でない(未使用/独自実装)
   res.applicable = true;
   for (const role of ["triage", "promoter"]) {
@@ -44,8 +44,8 @@ export function judgeDependabotCaller({ uses }, fetchBaseStatus) {
       res.unknown.push({ role, ref });
       continue;
     }
-    if (status === null || status === undefined) res.unreachable.push({ role, ref });
-    else if (status === "ahead" || status === "identical") continue;
+    if (status === null || status === undefined) continue; // 404: 到達不能は audit-sha-reach.mjs が報告
+    if (status === "ahead" || status === "identical") continue;
     else res.stale.push({ role, ref, status }); // behind / diverged
   }
   res.ok = !res.missing.length && !res.stale.length && !res.unknown.length;

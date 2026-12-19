@@ -51,13 +51,14 @@ function gh(cmd) {
   }).trim();
 }
 
-function ghJson(cmd, fallback = []) {
-  try {
-    return JSON.parse(gh(cmd));
-  } catch {
-    return fallback;
-  }
+// API 失敗(非 0 終了)・JSON 不正は例外にする。「0 件」と区別できないと
+// --apply が追跡 Issue を見落として重複作成する(#198)。
+function ghJson(cmd) {
+  return JSON.parse(gh(cmd));
 }
+
+const NOT_FOUND_RE = /404|Not Found|No common ancestor/i;
+const isNotFound = (e) => NOT_FOUND_RE.test(String(e.stderr ?? e.message));
 
 function getActiveRepos(org) {
   return ghJson(
@@ -65,33 +66,41 @@ function getActiveRepos(org) {
   );
 }
 
-function listRootFiles(repo, branch) {
+// 404(空リポ・workflows ディレクトリ無し)だけ「無い」として扱い、他の失敗は throw。
+function ghOrDefault(cmd, parse, fallback) {
   try {
-    return ghJson(`api repos/${repo}/contents?ref=${branch} --jq '[.[].name]'`);
-  } catch {
-    return [];
+    return parse(gh(cmd));
+  } catch (e) {
+    if (isNotFound(e)) return fallback;
+    throw e;
   }
+}
+
+function listRootFiles(repo, branch) {
+  return ghOrDefault(
+    `api repos/${repo}/contents?ref=${branch} --jq '[.[].name]'`,
+    JSON.parse,
+    [],
+  );
 }
 
 function listWorkflowFiles(repo, branch) {
-  try {
-    return ghJson(
-      `api repos/${repo}/contents/.github/workflows?ref=${branch} --jq '[.[] | select(.type=="file") | .name]'`,
-    );
-  } catch {
-    return [];
-  }
+  return ghOrDefault(
+    `api repos/${repo}/contents/.github/workflows?ref=${branch} --jq '[.[] | select(.type=="file") | .name]'`,
+    JSON.parse,
+    [],
+  );
 }
 
 function getFileContent(repo, branch, path) {
-  try {
-    return gh(
-      `api repos/${repo}/contents/${path}?ref=${branch} --jq '.content' | base64 -d`,
-    );
-  } catch {
-    return "";
-  }
+  return ghOrDefault(
+    `api repos/${repo}/contents/${path}?ref=${branch} --jq '.content' | base64 -d`,
+    (x) => x,
+    "",
+  );
 }
+
+const issueTitle = (lang) => `qa-workflows reusable workflow (${lang}) 導入`;
 
 function detectLanguage(repo, branch) {
   const rootFiles = listRootFiles(repo, branch);
@@ -101,11 +110,13 @@ function detectLanguage(repo, branch) {
   return null;
 }
 
-function findTrackingIssue(repo) {
+// 検索結果の先頭ではなく、題が createIssue の題と完全一致するものだけを追跡 Issue とする。
+function findTrackingIssue(repo, lang) {
+  if (!lang) return null;
   const issues = ghJson(
-    `issue list --repo ${repo} --search "qa-workflows reusable workflow" --state open --json number,title`,
+    `issue list --repo ${repo} --search "qa-workflows reusable workflow" --state open --limit 100 --json number,title`,
   );
-  return issues[0]?.number ?? null;
+  return issues.find((i) => i.title === issueTitle(lang))?.number ?? null;
 }
 
 function auditRepo(repo, branch) {
@@ -132,7 +143,7 @@ function auditRepo(repo, branch) {
     }
   }
 
-  const trackingIssue = findTrackingIssue(repo);
+  const trackingIssue = findTrackingIssue(repo, detected?.lang);
 
   return {
     repo,
@@ -142,38 +153,22 @@ function auditRepo(repo, branch) {
     adopted,
     trackingIssue,
     selfAutoMerge,
-    pins: checkPins([...pinnedShas], fetchCompareStatus),
+    pins: checkPins([...pinnedShas], (sha) => fetchStatus("main", sha)),
     dependabot: judgeDependabotCaller(
       { uses: dependabotUses },
-      fetchBaseStatus,
+      (ref) => fetchStatus(BASE_COMMIT, ref),
     ),
   };
 }
 
-// #108 のマージコミットとの compare status(BASE...ref)。404 は null、それ以外は throw。
-function fetchBaseStatus(ref) {
+// qa-workflows の base...ref の compare status。404 は null、それ以外の失敗は throw。
+function fetchStatus(base, ref) {
   try {
     return gh(
-      `api repos/flipslidersand-labs/qa-workflows/compare/${BASE_COMMIT}...${ref} --jq .status`,
+      `api repos/flipslidersand-labs/qa-workflows/compare/${base}...${ref} --jq .status`,
     );
   } catch (e) {
-    if (/404|Not Found|No common ancestor/i.test(String(e.stderr ?? e.message))) {
-      return null;
-    }
-    throw e;
-  }
-}
-
-// qa-workflows main との compare status。404 は null、それ以外の失敗は throw。
-function fetchCompareStatus(sha) {
-  try {
-    return gh(
-      `api repos/flipslidersand-labs/qa-workflows/compare/main...${sha} --jq .status`,
-    );
-  } catch (e) {
-    if (/404|Not Found|No common ancestor/i.test(String(e.stderr ?? e.message))) {
-      return null;
-    }
+    if (isNotFound(e)) return null;
     throw e;
   }
 }
@@ -194,7 +189,7 @@ function createIssue(result) {
     `関連: ${TRACKING_ISSUE}`,
   ].join("\n");
   const out = gh(
-    `issue create --repo ${result.repo} --title "qa-workflows reusable workflow (${result.lang}) 導入" --body ${JSON.stringify(body)}`,
+    `issue create --repo ${result.repo} --title "${issueTitle(result.lang)}" --body ${JSON.stringify(body)}`,
   );
   print(`  → created ${out}`);
 }
@@ -228,6 +223,8 @@ async function main() {
   const unknownPins = [];
   const dependabotIssues = [];
   const selfAutoMergeRepos = [];
+  // 全リポの監査(読み取り)が成功してから副作用を実行する。途中で API 失敗なら何も作らない。
+  const actions = [];
 
   for (const { name: repo, branch } of targets) {
     if (repo === "flipslidersand-labs/qa-workflows") continue; // provider repo itself
@@ -263,7 +260,7 @@ async function main() {
     if (r.adopted) {
       if (r.trackingIssue) {
         print(`✅ ${repo}: adopted, stale issue #${r.trackingIssue}`);
-        if (apply) closeStaleIssue(r);
+        if (apply) actions.push(() => closeStaleIssue(r));
         closed.push(r);
       }
       continue;
@@ -280,9 +277,11 @@ async function main() {
     }
 
     print(`🆕 ${repo}: not adopted, lang=${r.lang}, no tracking issue`);
-    if (apply) createIssue(r);
+    if (apply) actions.push(() => createIssue(r));
     needsReview.push(r);
   }
+
+  for (const act of actions) act();
 
   print("\n--- Summary ---");
   print(`stale issues closed (adopted already): ${closed.length}`);
@@ -304,4 +303,7 @@ async function main() {
   );
 }
 
-main();
+main().catch((e) => {
+  process.stderr.write(`audit failed: ${e.stderr ?? e.message}\n`);
+  process.exit(1);
+});

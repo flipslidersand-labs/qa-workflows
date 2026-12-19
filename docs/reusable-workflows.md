@@ -45,6 +45,7 @@ jobs:
 | `coverage-threshold` | `60` | 最低カバレッジ（%）。vet/build/test 全パッケージ総計で gate |
 | `test-flags` | `-race -timeout 60s` | go test フラグ。空白区切りで分割される。引用符は解釈されない |
 | `working-directory` | `.` | 実行ディレクトリ |
+| `artifact-suffix` | `""` | coverage artifact 名（`go-coverage-<sha>`）の末尾に `-<値>` を付ける。同じ run で 2 回呼ぶときは別の値を渡す。artifact 名に使えない文字（`/` など）は不可 |
 | `runner` | `""` | 共通事項を参照 |
 | `run-vet` | `true` | `go vet ./...` |
 | `run-build` | `true` | `go build ./...` |
@@ -61,6 +62,7 @@ clean な `pip install -e ".[dev]"` の後に ruff（`check` と `format --check
 | `python-version` | `3.12` | Python バージョン |
 | `coverage-threshold` | `60` | 最低カバレッジ（%）。`--cov=.` の実測で決める |
 | `working-directory` | `.` | 実行ディレクトリ |
+| `artifact-suffix` | `""` | coverage artifact 名（`python-coverage-<sha>`）の末尾に `-<値>` を付ける。同じ run で 2 回呼ぶときは別の値を渡す。artifact 名に使えない文字（`/` など）は不可 |
 | `test-path` | `tests/` | pytest 対象パス。空白区切りで分割される。引用符は解釈されない |
 | `install-extras` | `dev` | pip extras |
 | `install-command` | `""` | 依存インストールを置換（例: pyproject 無しで `requirements.txt` を使う場合） |
@@ -89,6 +91,7 @@ fmt + clippy + test（`run-coverage` で cargo-llvm-cov による coverage gate�
 | `clippy-args` | `--workspace --all-targets` | cargo clippy のスコープ。空白区切りで分割される。引用符は解釈されない |
 | `clippy-deny` | `warnings` | clippy で `-D` する lint。空白区切りで分割される。引用符は解釈されない |
 | `working-directory` | `.` | 実行ディレクトリ |
+| `artifact-suffix` | `""` | coverage artifact 名（`rust-coverage-<sha>`）の末尾に `-<値>` を付ける。同じ run で 2 回呼ぶときは別の値を渡す。artifact 名に使えない文字（`/` など）は不可 |
 | `runner` | `""` | 共通事項を参照 |
 | `system-deps` | `""` | 事前に `apt-get install` するパッケージ（空でスキップ）。空白区切りで分割される。引用符は解釈されない |
 | `rust-targets` | `""` | 追加で入れる rustup target |
@@ -135,7 +138,7 @@ PR の diff を Vertex AI（Workload Identity Federation 認証）でレビュ�
 | `fail-on-high` | `false` | HIGH 指摘で失敗にするか |
 | `ignore-paths` | `*.lock,*.sum,*.pb.go,*_generated.go` | 除外パターン |
 
-スキップ: コミットメッセージに `# ai-review: ignore` を含める。
+WIF 未設定なら review・投稿を skip し、job は緑のまま notice を出す。Vertex AI の API 失敗や、JSON 配列として読めない応答（```json 囲みは剥がして読む）は `::error::` で job を失敗させ、「指摘なし」とは投稿しない。
 
 ### reviewdog-go / reviewdog-python / reviewdog-rust
 
@@ -194,6 +197,16 @@ caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff
 | `working-directory` | `.` | スキャン対象ディレクトリ |
 
 SARIF を Security タブに上げるには caller で `security-events: write` を宣言する。
+
+### dep-policy
+
+| input | 既定 | 説明 |
+|---|---|---|
+| `fail-on-drift` | `false` | drift を検知したら失敗にするか(既定は警告のみ) |
+| `policy-ref` | `main` | `scripts/dep-policy-check.py` と `dependency-policy/` を取る qa-workflows の ref。再現性が要るなら commit SHA |
+
+caller のリポ直下に `dep-policy.yaml`(例: `dependency_profile: node-t2@1`)が要る。無ければ notice を出して skip する。
+プロファイルは `dependency-policy/profiles/`(`node-t2.yaml`・`python-t2.yaml`)、形式は `dependency-policy/schema.yaml`。
 
 ## デプロイ系
 
@@ -309,7 +322,7 @@ PR タイトルを Conventional Commits 形式 (`<type>(<scope>)?(!)?: <subject>
 
 | input | 既定 | 説明 |
 |---|---|---|
-| `types` | `feat fix docs style refactor perf test chore ci build revert` | 許可 type（スペース区切り。dev-platform の `.commitlintrc.js` と同じ + `revert`） |
+| `types` | `feat fix docs style refactor perf test chore ci build revert` | 許可 type（スペース区切り。Conventional Commits の type + `revert`） |
 
 caller は `contents: read` を宣言し、`pull_request` の types に `edited` を含める。job 名は `pr-title-check`（check 名: `<caller job 名> / pr-title-check`）。
 
