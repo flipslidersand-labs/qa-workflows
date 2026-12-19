@@ -167,14 +167,21 @@ test("40 桁 SHA の 404 は unreachable に出さず(audit-sha-reach の担当)
   assert.equal(r3.skippedSha, 1);
 });
 
-// 複数リポ(--repo なし)で実行する偽 gh。リポ a は @v1 を固定する caller を持ち(compare は 404)、
+test("大文字 hex の 40 桁 ref の 404 は skippedSha に数えず unreachable に残る(PIN_RE と同じ範囲)", () => {
+  const UP = "5F38244" + "A".repeat(33);
+  const r = judgeDependabotCaller({ uses: [triage(UP), promoter(NEW)] }, fetchBy({ [UP]: null, [NEW]: null }));
+  assert.deepEqual(r.unreachable, [{ role: "triage", ref: UP }]);
+  assert.equal(r.skippedSha, 1);
+});
+
+// 複数リポ(--repo なし)で実行する偽 gh。リポ a は triage に ref を固定する caller を持ち(compare は 404)、
 // 未導入なので --apply なら Issue 作成の対象。リポ b は workflows 一覧が 500 で失敗する(failB)。
-function runAuditMulti({ failB }) {
+function runAuditMulti({ failB, ref = "v1" }) {
   const dir = mkdtempSync(join(tmpdir(), "audit-fake-gh-"));
   const log = join(dir, "calls.log");
   const gh = join(dir, "gh");
   const caller =
-    "jobs:\n  t:\n    uses: flipslidersand-labs/qa-workflows/.github/workflows/dependabot-auto-merge.yml@v1\n" +
+    "jobs:\n  t:\n    uses: flipslidersand-labs/qa-workflows/.github/workflows/dependabot-auto-merge.yml@" + ref + "\n" +
     "  p:\n    uses: flipslidersand-labs/qa-workflows/.github/workflows/dependabot-auto-merge-minor.yml@main\n";
   writeFileSync(
     gh,
@@ -212,6 +219,16 @@ test("audit(複数リポ): 404 になる @v1 の ref が出力に出る", () => 
   assert.match(r.out, /o\/a: dependabot 自動マージ caller 要更新: triage @v1 到達不能\(404\)/);
   assert.match(r.out, /dependabot caller needing update .*: 1\b/);
   assert.match(r.calls, /issue create/); // 全リポ成功なら副作用は実行される(失敗側テストの対照)
+});
+
+test("audit(複数リポ): skippedSha が 1 以上なら注記が 1 行出る / 0 なら出ない", () => {
+  const sha = runAuditMulti({ failB: false, ref: "a".repeat(40) });
+  assert.equal(sha.status, 0, sha.out);
+  const lines = sha.out.split("\n").filter((l) => l.includes("SHA 到達性の節で報告"));
+  assert.equal(lines.length, 1, sha.out);
+  assert.match(lines[0], /40 桁 SHA の 404 1 件は SHA 到達性の節で報告/);
+  const tag = runAuditMulti({ failB: false });
+  assert.doesNotMatch(tag.out, /SHA 到達性の節で報告/);
 });
 
 test("audit --apply(複数リポ): 後ろのリポで API 失敗なら、先のリポの副作用も実行しない", () => {
