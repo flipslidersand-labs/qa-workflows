@@ -17,6 +17,9 @@ check mixed-fails         1 "$F/allowed.yml" "$F/bad-plain.yml"
 # bad-plain は 2 行とも報告される
 n=$(bash "$S" "$F/bad-plain.yml" | grep -c 'bad-plain.yml:')
 if [ "$n" = 2 ]; then echo "ok   reports-both-lines"; else echo "FAIL reports-both-lines: $n"; fail=1; fi
+# grep 自体のエラー(読めないファイル)を「違反なし」にしない。他のファイルに違反があってもエラーを優先する
+check missing-file-fails  2 "$F/no-such-file.yml"
+check missing-file-with-ok-fails 2 "$F/allowed.yml" "$F/no-such-file.yml"
 # 実際の workflow は 0 件
 check repo-workflows      0 "$ROOT"/.github/workflows/*.yml
 exit $fail

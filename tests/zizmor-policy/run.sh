@@ -6,7 +6,8 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 command -v zizmor >/dev/null 2>&1 || { echo "skip: zizmor が無い"; exit 0; }
-out="$(zizmor --offline --no-progress --color never --config "$ROOT/zizmor.yml" --format plain -q "$ROOT/tests/zizmor-policy/fixture/.github/workflows" 2>&1)"
+# 本番と同じフラグ(--min-severity など)で回すため、scripts/run-zizmor.sh 経由で実行する。色は NO_COLOR で切る
+out="$(NO_COLOR=1 bash "$ROOT/scripts/run-zizmor.sh" "$ROOT/tests/zizmor-policy/fixture/.github/workflows" 2>&1)"
 # 他の audit(artipacked など)の指摘に同じ行が文脈で出るので、unpinned-uses の指摘ブロックだけを見る
 out="$(printf '%s\n' "$out" | awk '/^(error|warning|note|info)\[/{p=($0 ~ /unpinned-uses/)} p')"
 fail=0

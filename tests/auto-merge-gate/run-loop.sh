@@ -31,11 +31,14 @@ chmod +x "$tmp/bin/gh"
 fail=0
 # scenario <名前> <kind> <JSON> <期待するログ(grep -E)> <出てはいけないログ(grep -E, 空可)> [MERGE_FAIL]
 scenario() {
-  local name="$1" kind="$2" json="$3" must="$4" mustnot="$5" mf="${6:-0}"
+  local name="$1" kind="$2" json="$3" must="$4" mustnot="$5" mf="${6:-0}" want_rc=0
   : > "$tmp/log"
+  local rc=0
   PATH="$tmp/bin:$PATH" GH_LOG="$tmp/log" LIST_KIND="$kind" SCEN_JSON="$json" MERGE_FAIL="$mf" \
-    GITHUB_REPOSITORY=o/r GH_TOKEN=x DRY_RUN=false bash "$tmp/step.sh" >/dev/null 2>&1 || true
+    GITHUB_REPOSITORY=o/r GH_TOKEN=x DRY_RUN=false bash "$tmp/step.sh" >/dev/null 2>&1 || rc=$?
   local ok=1
+  # どのシナリオも step 自体は成功(終了コード 0)で終わる。クラッシュを「マージしない」と取り違えない
+  [ "$rc" -eq "$want_rc" ] || { ok=0; printf 'step の終了コード %s(期待 %s)\n' "$rc" "$want_rc"; }
   grep -qE "$must" "$tmp/log" || ok=0
   if [ -n "$mustnot" ] && grep -qE "$mustnot" "$tmp/log"; then ok=0; fi
   if [ "$ok" = 1 ]; then printf 'ok   %s\n' "$name"; else printf 'FAIL %s\n--- log\n%s\n---\n' "$name" "$(cat "$tmp/log")"; fail=1; fi
