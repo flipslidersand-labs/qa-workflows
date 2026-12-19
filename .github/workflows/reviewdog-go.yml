@@ -40,6 +40,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Go のビルド・モジュールキャッシュを job ごとの一時領域(RUNNER_TEMP)に分ける (#255、go-test.yml と同じ)
+      - name: Isolate GOCACHE / GOMODCACHE per job
+        run: |
+          echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+          echo "GOMODCACHE=$RUNNER_TEMP/go-mod" >> "$GITHUB_ENV"
+
       - uses: actions/setup-go@v7
         with:
           go-version: ${{ inputs.go-version }}
