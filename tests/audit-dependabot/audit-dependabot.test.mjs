@@ -169,7 +169,7 @@ function runAuditMulti({ failB }) {
       "#!/bin/bash",
       `echo "$*" >> "${log}"`,
       'case "$*" in',
-      `  "repo list flipslidersand-labs "*) echo '[{"name":"o/a","branch":"main"},{"name":"o/b","branch":"main"}]' ;;`,
+      `  "repo list flipslidersand-labs "*) echo '[{"nameWithOwner":"o/a","isArchived":false,"defaultBranchRef":{"name":"main"}},{"nameWithOwner":"o/b","isArchived":false,"defaultBranchRef":{"name":"main"}}]' ;;`,
       '  "repo list "*) echo "[]" ;;',
       '  *"compare/"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;',
       failB ? '  *"repos/o/b/contents/.github/workflows"*) echo "HTTP 500" >&2; exit 1 ;;' : "",

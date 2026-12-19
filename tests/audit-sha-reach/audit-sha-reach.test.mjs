@@ -5,6 +5,8 @@ import {
   extractPinnedShas,
   isReachable,
   checkPins,
+  isAdopted,
+  assertRepoListWithinLimit,
 } from "../../scripts/audit-sha-reach.mjs";
 
 const SHA_A = "a".repeat(40);
@@ -31,10 +33,44 @@ test("extractPinnedShas: SHA 無し/空は空配列", () => {
   assert.deepEqual(extractPinnedShas(undefined), []);
 });
 
-test("isReachable: ahead/identical/behind は到達可能、diverged は不能", () => {
-  for (const s of ["ahead", "identical", "behind"]) assert.equal(isReachable(s), true);
-  assert.equal(isReachable("diverged"), false);
-  assert.equal(isReachable("not-found"), false);
+test("isReachable: identical/behind だけ到達可能、ahead(main 外)・diverged は不能", () => {
+  for (const s of ["identical", "behind"]) assert.equal(isReachable(s), true);
+  for (const s of ["ahead", "diverged", "not-found"]) assert.equal(isReachable(s), false);
+});
+
+test("checkPins: ahead は到達不能かつ outsideMain として別に報告", () => {
+  const res = checkPins([SHA_A, SHA_B], (sha) => (sha === SHA_A ? "ahead" : "diverged"));
+  assert.deepEqual(
+    res.map((r) => [r.status, r.reachable, r.outsideMain]),
+    [
+      ["ahead", false, true],
+      ["diverged", false, false],
+    ],
+  );
+});
+
+const REUSABLE = "node-test.yml";
+const USES = `flipslidersand-labs/qa-workflows/.github/workflows/${REUSABLE}@main`;
+
+test("isAdopted: 有効な uses 行は導入済み(- uses: も可)", () => {
+  assert.equal(isAdopted(`jobs:\n  a:\n    uses: ${USES}\n`, REUSABLE), true);
+  assert.equal(isAdopted(`    steps:\n      - uses: ${USES}\n`, REUSABLE), true);
+});
+
+test("isAdopted: コメント行の uses・別 reusable・文字列中の言及は導入済みにしない", () => {
+  assert.equal(isAdopted(`  # uses: ${USES}\n`, REUSABLE), false);
+  assert.equal(isAdopted(`#uses: ${USES}\n`, REUSABLE), false);
+  assert.equal(isAdopted(`    run: echo ${USES}\n`, REUSABLE), false);
+  assert.equal(
+    isAdopted(`    uses: flipslidersand-labs/qa-workflows/.github/workflows/go-test.yml@main\n`, REUSABLE),
+    false,
+  );
+  assert.equal(isAdopted("", REUSABLE), false);
+});
+
+test("assertRepoListWithinLimit: 上限未満は通り、上限到達で throw", () => {
+  assert.doesNotThrow(() => assertRepoListWithinLimit(299, 300, "org"));
+  assert.throws(() => assertRepoListWithinLimit(300, 300, "org"), /300/);
 });
 
 test("checkPins: 正常/diverged/404/例外を注入した fetch で判定", () => {

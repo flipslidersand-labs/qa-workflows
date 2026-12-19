@@ -149,7 +149,24 @@ jobs:
           if [ "$FAIL_ON_VULN" = "true" ]; then
             npm audit --audit-level=high
           else
-            npm audit --audit-level=high || true # allow-true: fail-on-vuln=false の明示的な非ブロッキング指定
+            # npm audit は脆弱性検出でも ENOLOCK・通信失敗でも終了コード 1。--json の出力に
+            # metadata.vulnerabilities があり error が無いときだけ「脆弱性検出」とみなして許容し、
+            # それ以外(lockfile 無し・通信失敗・出力が JSON でない)は失敗させる
+            out="$(mktemp)"
+            rc=0
+            npm audit --audit-level=high --json > "$out" || rc=$?
+            cat "$out"
+            if [ "$rc" -eq 0 ]; then
+              :
+            elif [ "$rc" -eq 1 ] && node -e '
+              const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+              process.exit(!j.error && j.metadata && j.metadata.vulnerabilities ? 0 : 1);
+            ' "$out" 2> /dev/null; then
+              echo "::warning::npm audit が脆弱性を検出しました (fail-on-vuln=false のため続行)"
+            else
+              echo "::error::npm audit が脆弱性検出以外の理由で失敗しました (終了コード $rc)"
+              exit "$rc"
+            fi
           fi
 
   # ─────────────────────────────────────────────

@@ -52,4 +52,53 @@ fresh; pkg . 5.9.3 3.6.2 9.31.0; pkg sub 5.9.3 3.6.2 9.0.0
 printf 'dependency_profile: node-t2@1\n' > "$TMP/r/dep-policy.yaml"
 run_case multi-package-json 1
 
+# 4. 異常終了は drift(1) と区別して 2 (#251)
+fresh; pkg . 5.9.3 3.6.2 9.31.0
+printf 'dependency_profile: node-t2@1\n' > "$TMP/r/dep-policy.yaml"
+got=0
+python3 "$SCRIPT" --repo-root "$TMP/r" --policy-dir "$TMP/no-such-dir" > "$TMP/out.txt" 2>&1 || got=$?
+if [ "$got" = 2 ]; then echo "ok   policy-dir-missing"; else echo "FAIL policy-dir-missing: expected exit 2 got $got"; fail=1; fi
+
+fresh; pkg . 5.9.3 3.6.2 9.31.0
+printf 'dependency_profile: no-such-profile@1\n' > "$TMP/r/dep-policy.yaml"
+run_case profile-missing 2
+
+fresh; pkg . 5.9.3 3.6.2 9.31.0
+printf 'dependency_profile: [unclosed\n  x: : :\n' > "$TMP/r/dep-policy.yaml"
+run_case invalid-yaml 2
+
+# 5. 不正な expires は異常終了(2)
+fresh; pkg . 5.9.3 3.6.2 9.30.0
+printf 'dependency_profile: node-t2@1\noverrides:\n  eslint:\n    version: "9.30.0"\n    reason: x\n    expires: not-a-date\n' > "$TMP/r/dep-policy.yaml"
+run_case invalid-expires 2
+
+# 5b. 期限切れ override は drift(1)
+fresh; pkg . 5.9.3 3.6.2 9.30.0
+printf 'dependency_profile: node-t2@1\noverrides:\n  eslint:\n    version: "9.30.0"\n    reason: x\n    expires: "2000-01-01"\n' > "$TMP/r/dep-policy.yaml"
+run_case expired-override 1
+
+# 6. 範囲指定: < は基準値と一致扱いにしない。^ ~ >= は従来どおり剥がす
+fresh; pkg . "<5.9.3" 3.6.2 9.31.0
+printf 'dependency_profile: node-t2@1\n' > "$TMP/r/dep-policy.yaml"
+run_case range-lt-not-match 1
+
+fresh; pkg . "<=5.9.3" 3.6.2 9.31.0
+printf 'dependency_profile: node-t2@1\n' > "$TMP/r/dep-policy.yaml"
+run_case range-le-not-match 1
+
+fresh; pkg . "^5.9.3" "~3.6.2" ">=9.31.0"
+printf 'dependency_profile: node-t2@1\n' > "$TMP/r/dep-policy.yaml"
+run_case range-caret-tilde-ge-match 0
+
+# 7. python: 空白・extras 付きの依存を読む
+fresh
+printf '[project]\nname = "x"\ndependencies = ["ruff >= 0.11.13", "black==24.12.0"]\n[project.optional-dependencies]\ndev = ["pytest[cov]>=8.4.1"]\n' > "$TMP/r/pyproject.toml"
+printf 'dependency_profile: python-t2@1\n' > "$TMP/r/dep-policy.yaml"
+run_case python-spaces-extras 0
+
+fresh
+printf '[project]\nname = "x"\ndependencies = ["ruff >= 0.11.13", "black==24.12.0", "pytest[cov]>=8.0.0"]\n' > "$TMP/r/pyproject.toml"
+printf 'dependency_profile: python-t2@1\n' > "$TMP/r/dep-policy.yaml"
+run_case python-extras-drift 1
+
 exit $fail

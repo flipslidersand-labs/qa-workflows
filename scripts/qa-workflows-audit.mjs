@@ -19,7 +19,12 @@
  */
 import { execFileSync } from "child_process";
 import { getFileContent as getFileContentWith } from "./audit-file-content.mjs";
-import { extractPinnedShas, checkPins } from "./audit-sha-reach.mjs";
+import {
+  extractPinnedShas,
+  checkPins,
+  isAdopted,
+  assertRepoListWithinLimit,
+} from "./audit-sha-reach.mjs";
 import {
   BASE_COMMIT,
   CALLER_FILE_RE,
@@ -62,12 +67,18 @@ function ghJson(args) {
 const NOT_FOUND_RE = /404|Not Found|No common ancestor/i;
 const isNotFound = (e) => NOT_FOUND_RE.test(String(e.stderr ?? e.message));
 
+const REPO_LIST_LIMIT = 300;
+
 function getActiveRepos(org) {
-  return ghJson([
-    "repo", "list", org, "--limit", "300",
+  const all = ghJson([
+    "repo", "list", org, "--limit", String(REPO_LIST_LIMIT),
     "--json", "nameWithOwner,isArchived,defaultBranchRef",
-    "--jq", "[.[] | select(.isArchived | not) | {name: .nameWithOwner, branch: .defaultBranchRef.name}]",
   ]);
+  // archived 除外の前の件数で判定する(上限到達なら取りこぼしがありうる)。
+  assertRepoListWithinLimit(all.length, REPO_LIST_LIMIT, org);
+  return all
+    .filter((r) => !r.isArchived)
+    .map((r) => ({ name: r.nameWithOwner, branch: r.defaultBranchRef?.name }));
 }
 
 // 404(空リポ・workflows ディレクトリ無し)だけ「無い」として扱い、他の失敗は throw。
@@ -137,12 +148,7 @@ function auditRepo(repo, branch) {
   if (hasCi) {
     for (const f of workflowFiles) {
       const content = getFileContent(repo, branch, `.github/workflows/${f}`);
-      if (
-        detected &&
-        content.includes(`qa-workflows/.github/workflows/${detected.reusable}`)
-      ) {
-        adopted = true;
-      }
+      if (detected && isAdopted(content, detected.reusable)) adopted = true;
       for (const sha of extractPinnedShas(content)) pinnedShas.add(sha);
       if (CALLER_FILE_RE.test(f)) dependabotUses.push(...extractDependabotUses(content));
       for (const h of detectSelfAutoMerge(content)) selfAutoMerge.push({ file: f, ...h });
@@ -232,6 +238,7 @@ async function main() {
   const alreadyTracked = [];
   const skippedNoCiOrLang = [];
   const unreachablePins = [];
+  const outsideMainPins = [];
   const unknownPins = [];
   const dependabotIssues = [];
   const selfAutoMergeRepos = [];
@@ -243,7 +250,10 @@ async function main() {
     const r = auditRepo(repo, branch);
 
     for (const p of r.pins) {
-      if (p.reachable === false) {
+      if (p.outsideMain) {
+        print(`⛔ ${repo}: pin SHA ${p.sha} main 外 (${p.status})`);
+        outsideMainPins.push({ repo, ...p });
+      } else if (p.reachable === false) {
         print(`⛔ ${repo}: pin SHA ${p.sha} 到達不能 (${p.status})`);
         unreachablePins.push({ repo, ...p });
       } else if (p.reachable === null) {
@@ -304,6 +314,7 @@ async function main() {
   );
   print(`skipped (no CI or unknown language): ${skippedNoCiOrLang.length}`);
   print(`unreachable pinned SHAs (diverged/404): ${unreachablePins.length}`);
+  print(`pinned SHAs outside main (ahead): ${outsideMainPins.length}`);
   print(`pinned SHAs unverifiable (API error): ${unknownPins.length}`);
   print(
     `dependabot caller needing update (旧版/triage・promoter欠落/確認不能/到達不能): ${dependabotIssues.length}`,
