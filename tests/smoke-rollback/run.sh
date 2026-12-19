@@ -20,6 +20,8 @@ check normal-no-extra      false success skipped
 check normal-with-extra    false success success
 check health-fail          true  failure skipped
 check extra-fail           true  success failure
+check health-cancelled     true  cancelled skipped
+check extra-cancelled      true  success cancelled
 
 # curl が --max-time を無視して 3 秒かかる偽物。TIMEOUT=2 なら 1 回で打ち切る。
 mkdir "$TMP/bin"
@@ -46,5 +48,22 @@ if [ "$rc" = 1 ] && [ "$first" = 2 ] && [ "$calls" = 1 ] && [ "$dt" -le 4 ] && g
   echo "ok   timeout-during-curl"
 else
   echo "FAIL timeout-during-curl: rc=$rc first-max-time=$first calls=$calls elapsed=${dt}s out='$(cat "$TMP/out")'"; fail=1
+fi
+
+# 200 を受信したあとに転送が失敗(終了コード 18)しても成功扱いにしない。
+cat > "$TMP/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+echo 200
+exit 18
+EOF
+: > "$TMP/out"
+PATH="$TMP/bin:$PATH" GITHUB_OUTPUT="$TMP/out" \
+  SERVICE_URL=http://x HEALTH_PATH=/h TIMEOUT=1 RETRY_INTERVAL=1 EXPECTED_STATUS=200 \
+  bash "$TMP/loop.sh" >/dev/null
+rc=$?
+if [ "$rc" = 1 ] && grep -qx 'status_code=000' "$TMP/out"; then
+  echo "ok   curl-transfer-failure"
+else
+  echo "FAIL curl-transfer-failure: rc=$rc out='$(cat "$TMP/out")'"; fail=1
 fi
 exit $fail
