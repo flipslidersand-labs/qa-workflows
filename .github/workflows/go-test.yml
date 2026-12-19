@@ -19,6 +19,12 @@ on:
         description: テスト実行ディレクトリ
         type: string
         default: "."
+      artifact-suffix:
+        description: >-
+          coverage artifact 名の末尾に付ける識別子。同じ run で本 workflow を
+          2 回以上呼ぶとき、呼び出しごとに別の値を渡す（空なら付けない）
+        type: string
+        default: ""
       runner:
         description: >-
           実行 runner。未指定なら vars.GATE_RUNNER を使う
@@ -111,7 +117,7 @@ jobs:
         uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: go-coverage-${{ github.sha }}
+          name: go-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
           path: ${{ inputs.working-directory }}/coverage.out
           retention-days: 7
 
