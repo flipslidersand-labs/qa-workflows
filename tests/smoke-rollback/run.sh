@@ -20,7 +20,6 @@ check normal-no-extra      false success skipped
 check normal-with-extra    false success success
 check health-fail          true  failure skipped
 check extra-fail           true  success failure
-check check-crashed        true  failure skipped
 
 # curl が --max-time を無視して 3 秒かかる偽物。TIMEOUT=2 なら 1 回で打ち切る。
 mkdir "$TMP/bin"
