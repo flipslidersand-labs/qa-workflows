@@ -105,13 +105,16 @@ jobs:
 
       # npm の --if-present は pnpm で非互換（引数扱いで Missing script エラー）
       # のため、package.json の script 有無を node で判定してから実行する（pm 非依存）。
+      # package.json が無い・JSON 不正なら node が失敗し step も失敗する（skip は「script が無い」ときだけ）。
+      # script 名は process.env.SCRIPT で渡し、JS のソースには埋め込まない。
       - name: Lint
         if: ${{ inputs.run-lint }}
         env:
           PM: ${{ inputs.package-manager }}
           SCRIPT: ${{ inputs.lint-script }}
         run: |
-          if node -e "process.exit((require('./package.json').scripts||{})['$SCRIPT']?0:1)"; then
+          has="$(node -e "console.log((require('./package.json').scripts||{})[process.env.SCRIPT] ? 'yes' : 'no')")"
+          if [ "$has" = yes ]; then
             "$PM" run "$SCRIPT"
           else
             echo "No '$SCRIPT' script — skipping"
@@ -123,7 +126,8 @@ jobs:
           PM: ${{ inputs.package-manager }}
           SCRIPT: ${{ inputs.build-script }}
         run: |
-          if node -e "process.exit((require('./package.json').scripts||{})['$SCRIPT']?0:1)"; then
+          has="$(node -e "console.log((require('./package.json').scripts||{})[process.env.SCRIPT] ? 'yes' : 'no')")"
+          if [ "$has" = yes ]; then
             "$PM" run "$SCRIPT"
           else
             echo "No '$SCRIPT' script — skipping"
@@ -135,7 +139,8 @@ jobs:
           PM: ${{ inputs.package-manager }}
           SCRIPT: ${{ inputs.test-script }}
         run: |
-          if node -e "process.exit((require('./package.json').scripts||{})['$SCRIPT']?0:1)"; then
+          has="$(node -e "console.log((require('./package.json').scripts||{})[process.env.SCRIPT] ? 'yes' : 'no')")"
+          if [ "$has" = yes ]; then
             "$PM" run "$SCRIPT"
           else
             echo "No '$SCRIPT' script — skipping"
