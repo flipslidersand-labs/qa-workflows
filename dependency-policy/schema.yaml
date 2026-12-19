@@ -47,5 +47,5 @@ override:
 
 # Drift check exit codes (dep-policy-check.sh)
 # 0: no drift
-# 1: drift detected (warn; does not fail CI by default)
-# 2: expired override detected (configurable: warn or fail)
+# 1: drift detected, including expired overrides (warn; fails CI only with fail-on-drift=true)
+# 2: abnormal (missing profile or policy dir, invalid YAML or expires, exception; always fails CI)
