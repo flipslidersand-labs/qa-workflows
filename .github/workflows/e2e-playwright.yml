@@ -12,6 +12,7 @@ on:
         type: string
         default: "http://app:5173"
       node-version:
+        description: "未使用・非推奨(この workflow は Docker で動かすため参照しない)。互換のため入力だけ残す"
         type: string
         default: "20"
       timeout-minutes:
