@@ -89,7 +89,7 @@ jobs:
 
       # 同じホストの runner が ~/.cargo と ~/.rustup を共有すると、別の job の
       # rustup の入れ直しや toolchain の更新で、ビルド中の rustc や rustup が消える
-      # (cargo: command not found / No such file / Text file busy)。runner ごとの
+      # (cargo: command not found / No such file / Text file busy)。
       # job ごとの一時領域(RUNNER_TEMP)に分け、rustup もそこに入れる（#150）。
       # _work が job をまたいで残る runner があり、PR の job が rustup・cargo を
       # 差し替えると後の job が実行しうるため、_work 配下には置かない（#202）
