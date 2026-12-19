@@ -141,6 +141,18 @@ jobs:
                   echo "::warning::PR #$n の headRefOid が取れない。マージしない"
                   continue
                 fi
+                # 後から足された commit も見る: 全 commit の作者が dependabot のときだけマージする。
+                # 出力は dependabot 以外の作者(ログイン不明は "-")のカンマ区切り。空なら全員 dependabot。
+                # commit が 0 件なら "no-commits"。取得失敗は set -e で step が赤になる。
+                foreign=$(gh pr view "$n" --repo "$repo" --json commits --jq '
+                  if (.commits | length) == 0 then "no-commits"
+                  else [.commits[] | (if ((.authors // []) | length) == 0 then ["-"] else [.authors[] | (.login // "-")] end)[]
+                        | select(. != "dependabot[bot]" and . != "app/dependabot" and . != "dependabot")]
+                       | unique | join(",") end')
+                if [ -n "$foreign" ]; then
+                  echo "::warning::PR #$n に dependabot 以外の作者の commit がある(${foreign})。マージしない"
+                  continue
+                fi
               fi
               if [ "$dry" = true ]; then
                 continue
