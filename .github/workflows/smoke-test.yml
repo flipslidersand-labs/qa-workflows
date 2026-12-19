@@ -115,8 +115,11 @@ jobs:
             # curl 自体も残り時間で打ち切る（最大 10 秒）
             max_time=10
             [ "$remaining" -lt "$max_time" ] && max_time=$remaining
-            status_code=$(curl -s -o /dev/null -w "%{http_code}" \
-              --max-time "$max_time" --connect-timeout 5 "$URL" 2>/dev/null || true) # allow-true: curl 失敗は status_code 空として下のリトライ判定が扱う
+            # curl が 0 以外で終わったら（200 受信後の転送失敗を含む）status_code を採らない
+            if ! status_code=$(curl -s -o /dev/null -w "%{http_code}" \
+              --max-time "$max_time" --connect-timeout 5 "$URL" 2>/dev/null); then
+              status_code=000
+            fi
 
             echo "  [$((SECONDS - start))s] HTTP ${status_code}"
 
@@ -152,7 +155,9 @@ jobs:
             path="${line%%:*}"
             expected="${line##*:}"
             url="${BASE_URL}${path}"
-            status=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "$url" 2>/dev/null || true) # allow-true: 失敗は status 空として直後の期待値比較で FAIL にする
+            if ! status=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "$url" 2>/dev/null); then
+              status=000
+            fi
             if [ "$status" = "$expected" ]; then
               echo "  ✅ $path → HTTP $status"
             else
@@ -166,7 +171,7 @@ jobs:
             exit 1
           fi
 
-      # rollback の決定 (#89)。health 失敗(check)または extra-checks 失敗で true。
+      # rollback の決定 (#89)。health 失敗(check)・extra-checks 失敗・cancelled で true。
       # outcome を見るので、どちらの step の失敗かを区別できる。
       - name: Decide rollback
         id: decide
@@ -177,7 +182,12 @@ jobs:
         run: |
           # BEGIN smoke-rollback-decide
           rollback=false
-          if [ "$CHECK_OUTCOME" = failure ] || [ "$EXTRA_OUTCOME" = failure ]; then
+          # cancelled(job タイムアウト・run のキャンセル)も true: 検査が終わっていない状態は健全と言えない
+          case "$CHECK_OUTCOME $EXTRA_OUTCOME" in
+            *failure* | *cancelled*) need=1 ;;
+            *) need=0 ;;
+          esac
+          if [ "$need" = 1 ]; then
             rollback=true
             echo "::error::Smoke test failed — rollback required"
           fi
