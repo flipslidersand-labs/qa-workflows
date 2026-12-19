@@ -200,6 +200,28 @@ def check(repo_root: Path, policy_dir: Path) -> int:
         if issue:
             print(f"    issue: {issue}")
 
+    # profile の tools に無い名前の override も expires を検査する(打ち間違い・profile から外れた tool)
+    for tool, override in overrides.items():
+        if tool in baseline_tools or not isinstance(override, dict):
+            continue
+        expires_raw = override.get("expires")
+        print(f"  {tool:<20} override not in profile tools (unused)")
+        if not expires_raw:
+            continue
+        try:
+            exp_date = date.fromisoformat(str(expires_raw))
+        except ValueError:
+            print(
+                f"error: {tool}: invalid expires '{expires_raw}' (YYYY-MM-DD)",
+                file=sys.stderr,
+            )
+            return 2
+        if today > exp_date:
+            expired_count += 1
+            print(f"    expires: {expires_raw} ← EXPIRED")
+        else:
+            print(f"    expires: {expires_raw}")
+
     print()
     if drift_count == 0 and expired_count == 0:
         print("result: no drift")
