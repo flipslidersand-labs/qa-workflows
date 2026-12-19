@@ -195,6 +195,16 @@ caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff
 
 SARIF を Security タブに上げるには caller で `security-events: write` を宣言する。
 
+### dep-policy
+
+| input | 既定 | 説明 |
+|---|---|---|
+| `fail-on-drift` | `false` | drift を検知したら失敗にするか(既定は警告のみ) |
+| `policy-ref` | `main` | `scripts/dep-policy-check.py` と `dependency-policy/` を取る qa-workflows の ref。再現性が要るなら commit SHA |
+
+caller のリポ直下に `dep-policy.yaml`(例: `dependency_profile: node-t2@1`)が要る。無ければ notice を出して skip する。
+プロファイルは `dependency-policy/profiles/`(`node-t2.yaml`・`python-t2.yaml`)、形式は `dependency-policy/schema.yaml`。
+
 ## デプロイ系
 
 ### pre-deploy
@@ -309,7 +319,7 @@ PR タイトルを Conventional Commits 形式 (`<type>(<scope>)?(!)?: <subject>
 
 | input | 既定 | 説明 |
 |---|---|---|
-| `types` | `feat fix docs style refactor perf test chore ci build revert` | 許可 type（スペース区切り。dev-platform の `.commitlintrc.js` と同じ + `revert`） |
+| `types` | `feat fix docs style refactor perf test chore ci build revert` | 許可 type（スペース区切り。Conventional Commits の type + `revert`） |
 
 caller は `contents: read` を宣言し、`pull_request` の types に `edited` を含める。job 名は `pr-title-check`（check 名: `<caller job 名> / pr-title-check`）。
 
