@@ -63,6 +63,7 @@ jobs:
           severity: ${{ inputs.severity }}
           exit-code: "1"
           format: sarif
+          limit-severities-for-sarif: true
           output: trivy-fs-results.sarif
 
       - name: Upload SARIF (fs)
@@ -90,6 +91,7 @@ jobs:
           severity: ${{ inputs.severity }}
           exit-code: "1"
           format: sarif
+          limit-severities-for-sarif: true
           output: trivy-image-results.sarif
 
       - name: Upload SARIF (image)

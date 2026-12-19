@@ -119,6 +119,13 @@ jobs:
       - name: Ruff rev extraction behavior
         run: bash tests/ruff-rev/run.sh
 
+      - name: dep-policy-check behavior
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/dpc-venv"
+          "$RUNNER_TEMP/dpc-venv/bin/pip" install --quiet "pyyaml==6.0.2"
+          PATH="$RUNNER_TEMP/dpc-venv/bin:$PATH" bash tests/dep-policy-check/run.sh
+
       - name: Audit tests (sha-reach / dependabot)
         run: node --test tests/audit-sha-reach/audit-sha-reach.test.mjs tests/audit-dependabot/audit-dependabot.test.mjs
 

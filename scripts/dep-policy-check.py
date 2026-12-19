@@ -15,6 +15,7 @@ import argparse
 import json
 import re
 import sys
+import tomllib  # Python 3.11+ (dep-policy.yml は 3.12)
 from datetime import date
 from pathlib import Path
 
@@ -29,9 +30,9 @@ except ImportError:
 # Readers
 # ---------------------------------------------------------------------------
 
-def _read_node_versions(repo_root: Path) -> dict[str, str]:
-    """Return {tool: version} from all package.json devDependencies."""
-    versions: dict[str, str] = {}
+def _read_node_versions(repo_root: Path) -> dict[str, set[str]]:
+    """Return {tool: {versions}} from all package.json dependencies (every file)."""
+    versions: dict[str, set[str]] = {}
     for pkg in repo_root.rglob("package.json"):
         # skip node_modules
         if "node_modules" in pkg.parts:
@@ -44,29 +45,16 @@ def _read_node_versions(repo_root: Path) -> dict[str, str]:
             for name, ver in data.get(section, {}).items():
                 # strip semver range prefix (^, ~, >=, <=)
                 cleaned = re.sub(r"^[\^~>=<v]+", "", ver)
-                versions.setdefault(name, cleaned)
+                versions.setdefault(name, set()).add(cleaned)
     return versions
 
 
-def _read_python_versions(repo_root: Path) -> dict[str, str]:
-    """Return {tool: version} from pyproject.toml optional-deps."""
-    versions: dict[str, str] = {}
+def _read_python_versions(repo_root: Path) -> dict[str, set[str]]:
+    """Return {tool: {versions}} from pyproject.toml dependencies / optional-deps."""
+    versions: dict[str, set[str]] = {}
     ppt = repo_root / "pyproject.toml"
     if not ppt.exists():
         return versions
-    try:
-        import tomllib  # Python 3.11+
-    except ImportError:
-        try:
-            import tomli as tomllib  # fallback
-        except ImportError:
-            # very simple regex fallback for key==version lines
-            for line in ppt.read_text().splitlines():
-                m = re.match(r'\s*"?([\w\-]+)([><=!~^]+)([\d.]+)', line)
-                if m:
-                    versions[m.group(1)] = m.group(3)
-            return versions
-
     data = tomllib.loads(ppt.read_text())
     proj = data.get("project", {})
     all_deps: list[str] = list(proj.get("dependencies", []))
@@ -75,7 +63,7 @@ def _read_python_versions(repo_root: Path) -> dict[str, str]:
     for dep in all_deps:
         m = re.match(r"([\w\-]+)[><=!~^]+([\d.]+)", dep)
         if m:
-            versions.setdefault(m.group(1), m.group(2))
+            versions.setdefault(m.group(1), set()).add(m.group(2))
     return versions
 
 
@@ -127,6 +115,14 @@ def check(repo_root: Path, policy_dir: Path) -> int:
     profile_name, profile_ver = _parse_profile_ref(profile_ref)
     profile = _load_profile(policy_dir, profile_name)
 
+    # @版 は profile ファイルの version と一致しなければならない
+    if str(profile.get("version", "1")) != profile_ver:
+        print(
+            f"[dep-policy] profile version mismatch: {profile_ref} "
+            f"(profile file has version {profile.get('version', '1')})"
+        )
+        return 1
+
     eco = _ecosystem(profile_name)
     if eco == "node":
         actual = _read_node_versions(repo_root)
@@ -145,7 +141,8 @@ def check(repo_root: Path, policy_dir: Path) -> int:
 
     for tool, baseline_ver in baseline_tools.items():
         override = overrides.get(tool)
-        actual_ver = actual.get(tool, "—")
+        found = sorted(actual.get(tool, set()))
+        actual_ver = ", ".join(found) if found else "—"
 
         # If override present, use override version as "expected actual"
         if override:
@@ -165,7 +162,19 @@ def check(repo_root: Path, policy_dir: Path) -> int:
                     pass
 
             tag = "EXPIRED" if expired else "override"
-            print(f"  {tool:<20} baseline={baseline_ver}  override={ov}  [{tag}]")
+            # override の版と実際の版を比べる（欠落・食い違いはドリフト）
+            if not found:
+                ov_status = "missing"
+                drift_count += 1
+            elif any(v != str(ov) for v in found):
+                ov_status = "DRIFT"
+                drift_count += 1
+            else:
+                ov_status = "ok"
+            print(
+                f"  {tool:<20} baseline={baseline_ver}  override={ov}  "
+                f"actual={actual_ver}  [{tag}] {ov_status}"
+            )
             print(f"    reason: {reason}")
             if expires_raw:
                 marker = " ← EXPIRED" if expired else ""
@@ -173,10 +182,10 @@ def check(repo_root: Path, policy_dir: Path) -> int:
             if issue:
                 print(f"    issue: {issue}")
         else:
-            if actual_ver == "—":
+            if not found:
                 status = "missing"
                 drift_count += 1
-            elif actual_ver != baseline_ver:
+            elif any(v != str(baseline_ver) for v in found):
                 status = "DRIFT"
                 drift_count += 1
             else:
