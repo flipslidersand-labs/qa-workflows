@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pre-deploy.yml の Validate audit-type step が、未知の audit-type で失敗し、
-# 既知の 4 値では成功することを確かめる。ツール不要（awk と bash のみ）。
+# 既知の 3 値では成功する(none は job の if でスキップ)ことを確かめる。ツール不要（awk と bash のみ）。
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -34,7 +34,12 @@ if [ "$first_step" != "      - name: Validate audit-type" ]; then
 fi
 
 fail=0
-for v in none trivy pip-audit npm-audit; do
+# none は job の if で job ごとスキップされ、guard step には届かない
+if ! awk '/^  dependency-audit:/ { j = 1; next } j && /^    if: inputs\.audit-type != .none.$/ { f = 1; exit } END { exit !f }' "$wf"; then
+  echo "FAIL: dependency-audit の if が none をスキップしていない" >&2
+  fail=1
+fi
+for v in trivy pip-audit npm-audit; do
   if ! AUDIT_TYPE="$v" bash "$tmp/guard.sh" > /dev/null 2>&1; then
     echo "FAIL: 既知の値 '$v' が拒否された" >&2
     fail=1
