@@ -17,7 +17,7 @@
  * 大規模すぎるので分割すべき、等の質的判断)は自動化せず、レポートに
  * "needs-review" として出すだけに留める。
  */
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
 import { getFileContent as getFileContentWith } from "./audit-file-content.mjs";
 import { extractPinnedShas, checkPins } from "./audit-sha-reach.mjs";
 import {
@@ -45,8 +45,9 @@ const REUSABLE_BY_MANIFEST = [
 
 const print = (msg) => process.stdout.write(`${msg}\n`);
 
-function gh(cmd) {
-  return execSync(`gh ${cmd}`, {
+// 引数は配列で渡し、シェルを通さない(他リポ由来の ref・パスをシェルに解釈させない)。
+function gh(args) {
+  return execFileSync("gh", args, {
     encoding: "utf8",
     stdio: ["pipe", "pipe", "pipe"],
   }).trim();
@@ -54,23 +55,25 @@ function gh(cmd) {
 
 // API 失敗(非 0 終了)・JSON 不正は例外にする。「0 件」と区別できないと
 // --apply が追跡 Issue を見落として重複作成する(#198)。
-function ghJson(cmd) {
-  return JSON.parse(gh(cmd));
+function ghJson(args) {
+  return JSON.parse(gh(args));
 }
 
 const NOT_FOUND_RE = /404|Not Found|No common ancestor/i;
 const isNotFound = (e) => NOT_FOUND_RE.test(String(e.stderr ?? e.message));
 
 function getActiveRepos(org) {
-  return ghJson(
-    `repo list ${org} --limit 300 --json nameWithOwner,isArchived,defaultBranchRef --jq '[.[] | select(.isArchived | not) | {name: .nameWithOwner, branch: .defaultBranchRef.name}]'`,
-  );
+  return ghJson([
+    "repo", "list", org, "--limit", "300",
+    "--json", "nameWithOwner,isArchived,defaultBranchRef",
+    "--jq", "[.[] | select(.isArchived | not) | {name: .nameWithOwner, branch: .defaultBranchRef.name}]",
+  ]);
 }
 
 // 404(空リポ・workflows ディレクトリ無し)だけ「無い」として扱い、他の失敗は throw。
-function ghOrDefault(cmd, parse, fallback) {
+function ghOrDefault(args, parse, fallback) {
   try {
-    return parse(gh(cmd));
+    return parse(gh(args));
   } catch (e) {
     if (isNotFound(e)) return fallback;
     throw e;
@@ -79,7 +82,7 @@ function ghOrDefault(cmd, parse, fallback) {
 
 function listRootFiles(repo, branch) {
   return ghOrDefault(
-    `api repos/${repo}/contents?ref=${branch} --jq '[.[].name]'`,
+    ["api", `repos/${repo}/contents?ref=${branch}`, "--jq", "[.[].name]"],
     JSON.parse,
     [],
   );
@@ -87,7 +90,12 @@ function listRootFiles(repo, branch) {
 
 function listWorkflowFiles(repo, branch) {
   return ghOrDefault(
-    `api repos/${repo}/contents/.github/workflows?ref=${branch} --jq '[.[] | select(.type=="file") | .name]'`,
+    [
+      "api",
+      `repos/${repo}/contents/.github/workflows?ref=${branch}`,
+      "--jq",
+      '[.[] | select(.type=="file") | .name]',
+    ],
     JSON.parse,
     [],
   );
@@ -109,9 +117,11 @@ function detectLanguage(repo, branch) {
 // 検索結果の先頭ではなく、題が createIssue の題と完全一致するものだけを追跡 Issue とする。
 function findTrackingIssue(repo, lang) {
   if (!lang) return null;
-  const issues = ghJson(
-    `issue list --repo ${repo} --search "qa-workflows reusable workflow" --state open --limit 100 --json number,title`,
-  );
+  const issues = ghJson([
+    "issue", "list", "--repo", repo,
+    "--search", "qa-workflows reusable workflow",
+    "--state", "open", "--limit", "100", "--json", "number,title",
+  ]);
   return issues.find((i) => i.title === issueTitle(lang))?.number ?? null;
 }
 
@@ -159,20 +169,24 @@ function auditRepo(repo, branch) {
 
 // qa-workflows の base...ref の compare status。404 は null、それ以外の失敗は throw。
 function fetchStatus(base, ref) {
-  try {
-    return gh(
-      `api repos/flipslidersand-labs/qa-workflows/compare/${base}...${ref} --jq .status`,
-    );
-  } catch (e) {
-    if (isNotFound(e)) return null;
-    throw e;
-  }
+  return ghOrDefault(
+    [
+      "api",
+      `repos/flipslidersand-labs/qa-workflows/compare/${base}...${ref}`,
+      "--jq",
+      ".status",
+    ],
+    (out) => out,
+    null,
+  );
 }
 
 function closeStaleIssue(result) {
-  gh(
-    `issue close ${result.trackingIssue} --repo ${result.repo} --comment "自動監査(scripts/qa-workflows-audit.mjs)により、既にreusable workflowが導入済みと確認できたためクローズする。関連: ${TRACKING_ISSUE}"`,
-  );
+  gh([
+    "issue", "close", String(result.trackingIssue), "--repo", result.repo,
+    "--comment",
+    `自動監査(scripts/qa-workflows-audit.mjs)により、既にreusable workflowが導入済みと確認できたためクローズする。関連: ${TRACKING_ISSUE}`,
+  ]);
   print(`  → closed #${result.trackingIssue} (already adopted)`);
 }
 
@@ -184,9 +198,10 @@ function createIssue(result) {
     "",
     `関連: ${TRACKING_ISSUE}`,
   ].join("\n");
-  const out = gh(
-    `issue create --repo ${result.repo} --title "${issueTitle(result.lang)}" --body ${JSON.stringify(body)}`,
-  );
+  const out = gh([
+    "issue", "create", "--repo", result.repo,
+    "--title", issueTitle(result.lang), "--body", body,
+  ]);
   print(`  → created ${out}`);
 }
 
@@ -200,9 +215,10 @@ async function main() {
     targets = [
       {
         name: repoFilter,
-        branch: gh(
-          `repo view ${repoFilter} --json defaultBranchRef --jq .defaultBranchRef.name`,
-        ),
+        branch: gh([
+          "repo", "view", repoFilter,
+          "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name",
+        ]),
       },
     ];
   } else {
