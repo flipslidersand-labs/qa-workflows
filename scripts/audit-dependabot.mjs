@@ -2,7 +2,8 @@
  * dependabot 自動マージ caller の監査(#107)。副作用なしの純関数のみ置く。
  *  - triage(dependabot-auto-merge.yml)と promoter(dependabot-auto-merge-minor.yml)の両方を持つか
  *  - 判定集約を含む版(#108 のマージコミット以降)を指しているか
- * 到達不能 SHA の検出は audit-sha-reach.mjs(#77/#120)に任せ、ここでは重複報告しない。
+ * 404 の ref(@v1・短縮 SHA・削除済みタグ)は audit-sha-reach.mjs が拾わない(40 桁 SHA だけが対象)ため、
+ * ここで unreachable として報告する(#236)。
  */
 export const BASE_COMMIT = "2ca417cdbd9c5cea1919b894efff4b6cb5198d74"; // qa-workflows#108
 
@@ -26,10 +27,10 @@ export function extractDependabotUses(content) {
  * qa-workflows の reusable を1つも使わないリポ(独自実装のもの等)は対象外。
  * fetchBaseStatus(ref) -> BASE_COMMIT...ref の compare status | null(404) | throw。
  * 戻り値: { applicable, missing: ['triage'|'promoter'], stale: [{role,ref,status}],
- *          unknown: [{role,ref}], ok }
+ *          unknown: [{role,ref}], unreachable: [{role,ref}](404), ok }
  */
 export function judgeDependabotCaller({ uses }, fetchBaseStatus) {
-  const res = { applicable: false, missing: [], stale: [], unknown: [], ok: true };
+  const res = { applicable: false, missing: [], stale: [], unknown: [], unreachable: [], ok: true };
   if (uses.length === 0) return res; // qa-workflows の caller でない(未使用/独自実装)
   res.applicable = true;
   for (const role of ["triage", "promoter"]) {
@@ -44,11 +45,14 @@ export function judgeDependabotCaller({ uses }, fetchBaseStatus) {
       res.unknown.push({ role, ref });
       continue;
     }
-    if (status === null || status === undefined) continue; // 404: 到達不能は audit-sha-reach.mjs が報告
+    if (status === null || status === undefined) {
+      res.unreachable.push({ role, ref }); // 404
+      continue;
+    }
     if (status === "ahead" || status === "identical") continue;
     else res.stale.push({ role, ref, status }); // behind / diverged
   }
-  res.ok = !res.missing.length && !res.stale.length && !res.unknown.length;
+  res.ok = !res.missing.length && !res.stale.length && !res.unknown.length && !res.unreachable.length;
   return res;
 }
 
