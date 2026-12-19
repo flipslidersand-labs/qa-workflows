@@ -200,7 +200,7 @@ jobs:
 
       - name: Compute coverage percentage
         id: cov
-        if: ${{ always() && inputs.run-coverage && github.event_name == 'pull_request' }}
+        if: ${{ always() && inputs.run-tests && inputs.run-coverage &&github.event_name == 'pull_request' }}
         continue-on-error: true
         working-directory: ${{ inputs.working-directory }}
         run: |
@@ -216,7 +216,7 @@ jobs:
           echo "pct=$pct" >> "$GITHUB_OUTPUT"
 
       - name: PR coverage comment
-        if: ${{ always() && inputs.run-coverage && github.event_name == 'pull_request' }}
+        if: ${{ always() && inputs.run-tests && inputs.run-coverage &&github.event_name == 'pull_request' }}
         continue-on-error: true
         uses: flipslidersand-labs/qa-workflows/.github/actions/coverage-comment@main
         with:
