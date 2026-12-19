@@ -242,6 +242,7 @@ async function main() {
         ...d.missing.map((m) => `${m} 欠落`),
         ...d.stale.map((s) => `${s.role} 旧版 @${s.ref.slice(0, 7)} (${s.status})`),
         ...d.unknown.map((u) => `${u.role} @${u.ref.slice(0, 7)} 確認不能`),
+        ...d.unreachable.map((u) => `${u.role} @${u.ref.slice(0, 40)} 到達不能(404)`),
       ];
       print(`🔧 ${repo}: dependabot 自動マージ caller 要更新: ${parts.join(", ")}`);
       dependabotIssues.push({ repo, ...d });
@@ -289,7 +290,7 @@ async function main() {
   print(`unreachable pinned SHAs (diverged/404): ${unreachablePins.length}`);
   print(`pinned SHAs unverifiable (API error): ${unknownPins.length}`);
   print(
-    `dependabot caller needing update (旧版/triage・promoter欠落/確認不能): ${dependabotIssues.length}`,
+    `dependabot caller needing update (旧版/triage・promoter欠落/確認不能/到達不能): ${dependabotIssues.length}`,
   );
   print(`自前 auto-merge コピーを使うリポ(レポートのみ・Issue 化しない): ${selfAutoMergeRepos.length}`);
   for (const { repo } of selfAutoMergeRepos) print(`  - ${repo}`);
