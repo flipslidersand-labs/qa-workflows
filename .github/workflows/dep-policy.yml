@@ -1,6 +1,6 @@
 name: Dependency Policy Drift (Reusable)
 
-# 依存ベースラインからの drift を検知する（dev-infrastructure#1134）。
+# 依存ベースラインからの drift を検知する。
 # スクリプトとプロファイルは qa-workflows に置く（public。private リポの横断 checkout は
 # 既定の GITHUB_TOKEN で読めず、continue-on-error で緑のまま空振りしていたため）。
 # caller のリポ直下に dep-policy.yaml（例: `dependency_profile: node-t2@1`）が必要。無ければスキップする。

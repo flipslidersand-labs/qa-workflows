@@ -1,6 +1,6 @@
 name: Dependabot Auto-merge Triage (Reusable)
 
-# ADR#05(dev-platform)の実装をreusable化したもの。
+# 依存更新の自動マージを reusable 化したもの。
 # マージの判断は dependabot-auto-merge-minor.yml(promoter)に集約する(#106)。
 # ここでは区分ごとのラベルを付けるだけで、`gh pr merge --auto` は使わない
 # (--auto は必須チェック=gitleaks のみを待ち、テストが赤でもマージするため。ADR-022)。

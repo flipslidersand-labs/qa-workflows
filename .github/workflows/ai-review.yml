@@ -44,7 +44,7 @@ jobs:
           fetch-depth: 0
 
       # Vertex AI へ WIF 認証。WIF_PROVIDER 未設定なら skip（ゲートはブロックしない。
-      # dev-platform の gemini-review.yml と同じパターン）。
+      # 呼び出し元の Gemini レビューと同じパターン）。
       - name: Authenticate to Google Cloud (Vertex / WIF)
         if: vars.WIF_PROVIDER != ''
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
