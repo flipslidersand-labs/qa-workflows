@@ -157,7 +157,12 @@ jobs:
         run: |
           read -r -a CLIPPY_ARR <<< "$CLIPPY_ARGS"
           read -r -a DENY_ARR <<< "$CLIPPY_DENY"
-          cargo clippy "${CLIPPY_ARR[@]}" -- -D "${DENY_ARR[@]}"
+          # lint ごとに -D を付ける。空なら -D を付けない
+          DENY_FLAGS=()
+          for lint in ${DENY_ARR[@]+"${DENY_ARR[@]}"}; do
+            DENY_FLAGS+=(-D "$lint")
+          done
+          cargo clippy "${CLIPPY_ARR[@]}" -- ${DENY_FLAGS[@]+"${DENY_FLAGS[@]}"}
 
       - name: cargo build
         working-directory: ${{ inputs.working-directory }}
