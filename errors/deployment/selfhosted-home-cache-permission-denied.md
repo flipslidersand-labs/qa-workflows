@@ -30,4 +30,4 @@ Go なら `GOCACHE=$RUNNER_TEMP/go-build`、汎用には `XDG_CACHE_HOME=$RUNNER
 ## 予防
 
 - reusable workflow が `~/.cache` にキャッシュを書くツールを使う場合は、最初から `$RUNNER_TEMP` 配下に向けておく
-- runner イメージ側の恒久対応（所有権の修正）は dev-infrastructure の管轄
+- runner イメージ側の恒久対応（所有権の修正）は runner を管理するリポの管轄

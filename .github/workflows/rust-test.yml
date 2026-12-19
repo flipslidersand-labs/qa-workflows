@@ -27,6 +27,12 @@ on:
         description: 実行ディレクトリ
         type: string
         default: "."
+      artifact-suffix:
+        description: >-
+          coverage artifact 名の末尾に付ける識別子。同じ run で本 workflow を
+          2 回以上呼ぶとき、呼び出しごとに別の値を渡す（空なら付けない）
+        type: string
+        default: ""
       runner:
         description: >-
           実行 runner。未指定なら vars.GATE_RUNNER を使う
@@ -176,7 +182,7 @@ jobs:
         if: ${{ always() && inputs.run-tests && inputs.run-coverage }}
         uses: actions/upload-artifact@v7
         with:
-          name: rust-coverage-${{ github.sha }}
+          name: rust-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
           path: ${{ inputs.working-directory }}/lcov.info
           retention-days: 7
 
