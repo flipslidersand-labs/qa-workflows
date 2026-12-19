@@ -54,7 +54,7 @@ on:
       ruff-version:
         description: >-
           ruff の固定バージョン。空なら caller の .pre-commit-config.yaml の
-          ruff-pre-commit rev（先頭の v を除く）、それも無ければ最新
+          ruff-pre-commit rev（先頭の v を除く）、それも無ければ 0.17.8
         type: string
         default: ""
       type-check:
@@ -135,7 +135,7 @@ jobs:
         env:
           RUFF_VERSION_INPUT: ${{ inputs.ruff-version }}
         run: |
-          # 版の優先順位: ruff-version 入力 > .pre-commit-config.yaml の ruff-pre-commit rev > 最新 (#96)
+          # 版の優先順位: ruff-version 入力 > .pre-commit-config.yaml の ruff-pre-commit rev > 固定の既定版 (#96)
           RUFF_VER="$RUFF_VERSION_INPUT"
           if [ -z "$RUFF_VER" ] && [ -f "$GITHUB_WORKSPACE/.pre-commit-config.yaml" ]; then
             # BEGIN ruff-rev-extract (tests/ruff-rev/run.sh がこの区間を抜き出して検証する)
@@ -156,7 +156,8 @@ jobs:
             # END ruff-rev-extract
             [ -n "$RUFF_VER" ] && echo "ruff ${RUFF_VER} (.pre-commit-config.yaml の rev から)"
           fi
-          RUFF_SPEC="ruff"
+          # rev も入力も無いときの既定。reviewdog-python.yml の ruff と同じ版(手で揃える。docs の固定版の表を参照)
+          RUFF_SPEC="ruff==0.17.8"
           if [ -n "$RUFF_VER" ]; then
             RUFF_SPEC="ruff==${RUFF_VER}"
           fi

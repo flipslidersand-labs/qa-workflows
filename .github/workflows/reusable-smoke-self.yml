@@ -20,7 +20,7 @@ jobs:
     with:
       working-directory: tests/smoke/python
       test-path: "."
-      install-command: pip install --quiet pytest pytest-cov
+      install-command: pip install --quiet pytest==9.2.0 pytest-cov==7.1.0
       coverage-threshold: 0
 
   go:
