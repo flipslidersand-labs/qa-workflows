@@ -7,6 +7,41 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 
 ## [Unreleased]
 
+### 2026-12-19
+
+#### Added
+- `test`: coverage artifact 名に付ける artifact-suffix input を足す (#215)
+
+#### Changed
+- `docs`: README の英語節・CHANGELOG・CLAUDE.md を足し、表と参照例を実物に合わせる (#186)
+- 小さな整理(未使用 input の注記・gitleaks 版の一元化・html_url の env 化) (#230)
+- `opsec`: workflow とスクリプトのコメントから非公開リポ名を外す (#231)
+- pip の版固定の残り(ruff fallback・smoke の pytest)を == で固定する (#233)
+- `lint`: 検査の二重実行と効果のない NEEDS_TOOLS を削る (#242)
+- `lint`: 検査用 venv の pyyaml を 6.0.5 にそろえる (#245)
+
+#### Fixed
+- `dep-policy`: override・profile の @版・複数 package.json の誤合格を直す (#219)
+- `ai-review`: WIF 未設定で skip し、API 失敗を指摘なしにしない (#224)
+- `audit`: getFileContent のパイプをやめ gh の失敗を隠さない (#225)
+- `workflows`: 取得物を固定の sha256 で照合し、pip の版を固定する (#226)
+- `rust-test`: run-tests=false で coverage の集計・コメントを走らせない (#228)
+- `trivy-scan`: SARIF 出力でも severity で job の成否を絞る (#229)
+- `rust-test`: rustup・cargo を RUNNER_TEMP に置き job ごとに分ける (#232)
+- `auto-merge`: 全 commit の作者が dependabot のときだけマージする (#239)
+- `audit`: 404 の dependabot caller ref を到達不能として出力に載せる (#240)
+- `pre-deploy`: 未知の audit-type で失敗させる (#241)
+- `audit`: gh を execFileSync の配列引数で呼ぶ (#246)
+- `ai-review`: diff 失敗を緑で通さず、HIGH 集計を 1 か所にする (#257)
+- `node-test`: package.json の読み込み失敗を skip にせず失敗させる (#258)
+- `rust-test`: clippy-deny の各 lint に -D を付ける (#259)
+- `smoke-test`: cancelled でも rollback=true にし、curl の転送失敗を成功扱いにしない (#260)
+- `audit`: コメント行の uses を導入済みにせず、ahead を main 外として報告する (#261)
+- `lint`: 検査が素通りさせていた 4 箇所を塞ぐ (#262)
+- `pre-deploy`: npm audit の脆弱性以外の失敗を緑にしない。fail-on-vuln=false の呼び出し元でも、lockfile 無し(ENOLOCK)・通信失敗・JSON でない出力は赤になる (#263)
+- `dep-policy`: 異常終了を drift と区別し、依存指定の解析の誤りを直す。終了コード 2(profile・policy 不在、不正 YAML・expires、例外)は fail-on-drift に関わらず赤になる。期限切れ override は 2 から 1(drift)に変わり、fail-on-drift=false では警告だけになる (#264)
+- `security`: reviewdog-rust ほかのキャッシュ・toolchain を job ごとの RUNNER_TEMP に分ける (#265)
+
 ### 2026-12-17
 
 #### Changed
