@@ -68,6 +68,7 @@ jobs:
       - name: Ensure labels exist
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
         # checkout 無しで実行するため、gh がリポを推定できない（fatal: not a git repository）。
         # --repo を明示する（#41）
         run: |
@@ -108,33 +109,38 @@ jobs:
         if: ${{ steps.security.outputs.is-security == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
         run: |
-          gh pr edit "${{ github.event.pull_request.html_url }}" --add-label "dependabot/security-review"
+          gh pr edit "$PR_URL" --add-label "dependabot/security-review"
 
       - name: patch → patch-pending ラベル(マージは promoter が全チェック成功を確認して実行)
         if: ${{ steps.security.outputs.is-security != 'true' && steps.metadata.outputs.update-type == 'version-update:semver-patch' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
         run: |
-          gh pr edit "${{ github.event.pull_request.html_url }}" --add-label "dependabot/patch-pending"
+          gh pr edit "$PR_URL" --add-label "dependabot/patch-pending"
 
       - name: minor → 24h待機ラベル
         if: ${{ steps.security.outputs.is-security != 'true' && steps.metadata.outputs.update-type == 'version-update:semver-minor' && !startsWith(steps.metadata.outputs.new-version, '0.') }}
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
         run: |
-          gh pr edit "${{ github.event.pull_request.html_url }}" --add-label "dependabot/minor-pending"
+          gh pr edit "$PR_URL" --add-label "dependabot/minor-pending"
 
       - name: 0.x の minor → 手動レビューラベル(semver 0.x は minor が breaking 相当)
         if: ${{ steps.security.outputs.is-security != 'true' && steps.metadata.outputs.update-type == 'version-update:semver-minor' && startsWith(steps.metadata.outputs.new-version, '0.') }}
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
         run: |
-          gh pr edit "${{ github.event.pull_request.html_url }}" --add-label "dependabot/major"
+          gh pr edit "$PR_URL" --add-label "dependabot/major"
 
       - name: major → 手動レビューラベル
         if: ${{ steps.metadata.outputs.update-type == 'version-update:semver-major' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
         run: |
-          gh pr edit "${{ github.event.pull_request.html_url }}" --add-label "dependabot/major"
+          gh pr edit "$PR_URL" --add-label "dependabot/major"

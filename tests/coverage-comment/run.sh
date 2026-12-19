@@ -187,4 +187,9 @@ for w in go-test python-test rust-test; do
   if grep -q '^      token:' "$f"; then ok "$w: secrets.token 宣言を維持"; else ng "$w: secrets.token が消えた"; fi
 done
 
+# rust-test: run-tests=false では coverage の計測結果が無いので、集計・コメント step を走らせない
+for s in 'Compute coverage percentage' 'PR coverage comment'; do
+  if grep -A3 -- "- name: $s" "$WF/rust-test.yml" | grep -q 'if:.*inputs\.run-tests && inputs\.run-coverage'; then ok "rust-test: $s は run-tests を条件に持つ"; else ng "rust-test: $s の if に inputs.run-tests が無い"; fi
+done
+
 exit "$fail"
