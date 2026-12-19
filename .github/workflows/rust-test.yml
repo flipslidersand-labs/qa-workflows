@@ -90,11 +90,13 @@ jobs:
       # 同じホストの runner が ~/.cargo と ~/.rustup を共有すると、別の job の
       # rustup の入れ直しや toolchain の更新で、ビルド中の rustc や rustup が消える
       # (cargo: command not found / No such file / Text file busy)。runner ごとの
-      # 作業ディレクトリ(_work)の下に分け、rustup もそこに入れる（#150）
-      - name: Isolate CARGO_HOME / RUSTUP_HOME per runner
+      # job ごとの一時領域(RUNNER_TEMP)に分け、rustup もそこに入れる（#150）。
+      # _work が job をまたいで残る runner があり、PR の job が rustup・cargo を
+      # 差し替えると後の job が実行しうるため、_work 配下には置かない（#202）
+      - name: Isolate CARGO_HOME / RUSTUP_HOME per job
         shell: bash
         run: |
-          base="$(dirname "$RUNNER_WORKSPACE")/.rust-home"
+          base="$RUNNER_TEMP/rust-home"
           export CARGO_HOME="$base/cargo" RUSTUP_HOME="$base/rustup"
           if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
             # rustup-init を版固定で取り、固定の sha256 で照合してから実行する(#203)。
