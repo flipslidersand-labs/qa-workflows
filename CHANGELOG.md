@@ -20,6 +20,7 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 - `lint`: 検査の二重実行と効果のない NEEDS_TOOLS を削る (#242)
 - `lint`: 検査用 venv の pyyaml を 6.0.5 にそろえる (#245)
 - `refactor`: dependabot-auto-merge・coverage-comment・word-split の重複を減らす(挙動は変えない) (#267)
+- `test`: word-split・coverage-comment のテストが退行を検出できるようにする (#281)
 
 #### Fixed
 - `dep-policy`: override・profile の @版・複数 package.json の誤合格を直す (#219)
@@ -43,6 +44,12 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 - `dep-policy`: 異常終了を drift と区別し、依存指定の解析の誤りを直す。終了コード 2(profile・policy 不在、不正 YAML・expires、例外)は fail-on-drift に関わらず赤になる。期限切れ override は 2 から 1(drift)に変わり、fail-on-drift=false では警告だけになる (#264)
 - `security`: reviewdog-rust ほかのキャッシュ・toolchain を job ごとの RUNNER_TEMP に分ける (#265)
 - `audit-dependabot`: 40 桁 SHA の 404 を到達不能の一覧から除く(SHA の到達性は audit-sha-reach が報告する) (#266)
+- `audit-dependabot`: 除いた 40 桁 SHA の件数を注記し、大文字 hex の取りこぼしを塞ぐ (#270)
+- `ci`: pip のキャッシュを job ごとに分ける(dep-policy・pre-deploy・reviewdog-python) (#278)
+- `dep-policy-check`: `>`・pre-release・複合指定を一致扱いにせず、壊れた JSON を失敗にする (#279)
+- `lint`: check-reusable-permissions がブロック配列・行末コメントの workflow_call を見落とさない (#280)
+- `smoke-test`: `:` を含む path を正しく扱う。extra-checks を指定したのに extra が実行されなかった(skipped)ときも rollback=true になる (#282)
+- `ai-review`: findings に dict 以外の要素があれば step を失敗させ、差分はファイル経由で渡す (#283)
 
 ### 2026-12-17
 
