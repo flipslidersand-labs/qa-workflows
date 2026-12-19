@@ -7,6 +7,67 @@ import {
   detectSelfAutoMerge,
 } from "../../scripts/audit-dependabot.mjs";
 
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const AUDIT = fileURLToPath(new URL("../../scripts/qa-workflows-audit.mjs", import.meta.url));
+
+// 偽 gh を PATH 先頭に置いて qa-workflows-audit.mjs を --apply で実行する。
+// issueListOut が null なら `issue list` を API 失敗(非 0 終了)にする。
+function runAudit({ issueListOut }) {
+  const dir = mkdtempSync(join(tmpdir(), "audit-fake-gh-"));
+  const log = join(dir, "calls.log");
+  const gh = join(dir, "gh");
+  const issueList =
+    issueListOut === null
+      ? 'echo "API rate limit exceeded" >&2; exit 1'
+      : `echo '${JSON.stringify(issueListOut)}'`;
+  writeFileSync(
+    gh,
+    [
+      "#!/bin/bash",
+      `echo "$*" >> "${log}"`,
+      'case "$*" in',
+      '  "repo view"*) echo main ;;',
+      '  *"contents/.github/workflows/ci.yml"*) printf "name: ci" | base64 ;;',
+      '  *"contents/.github/workflows"*) echo \'["ci.yml"]\' ;;',
+      '  *"contents?ref"*) echo \'["go.mod"]\' ;;',
+      `  "issue list"*) ${issueList} ;;`,
+      '  "issue create"*) echo https://example.invalid/new ;;',
+      '  *) echo "[]" ;;',
+      "esac",
+    ].join("\n"),
+  );
+  chmodSync(gh, 0o755);
+  const r = spawnSync(process.execPath, [AUDIT, "--apply", "--repo=o/r"], {
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+  });
+  const calls = existsSync(log) ? readFileSync(log, "utf8") : "";
+  return { status: r.status, calls, out: r.stdout + r.stderr };
+}
+
+test("audit --apply: API 失敗(issue list)では何も作らず非 0 で終わる", () => {
+  const r = runAudit({ issueListOut: null });
+  assert.notEqual(r.status, 0);
+  assert.doesNotMatch(r.calls, /issue create/);
+});
+
+test("audit --apply: 題が完全一致しない先頭の検索結果は追跡 Issue とみなさず作成する", () => {
+  const r = runAudit({ issueListOut: [{ number: 5, title: "qa-workflows reusable workflow の議論" }] });
+  assert.equal(r.status, 0);
+  assert.match(r.calls, /issue create/);
+});
+
+test("audit --apply: 題が完全一致する Issue があれば作成しない", () => {
+  const r = runAudit({ issueListOut: [{ number: 7, title: "qa-workflows reusable workflow (Go) 導入" }] });
+  assert.equal(r.status, 0);
+  assert.doesNotMatch(r.calls, /issue create/);
+});
+
 const OLD = "5f38244" + "0".repeat(33);
 const NEW = "2ca417cd" + "0".repeat(32);
 const W = "flipslidersand-labs/qa-workflows/.github/workflows";
@@ -73,12 +134,12 @@ test("両方欠落(reusable を使わない独自実装/未使用)は対象外�
   assert.equal(r.ok, true);
 });
 
-test("SHA が 404 は unreachable に分け stale にしない / API 例外は unknown", () => {
+test("SHA が 404 は stale にも unknown にもしない / API 例外は unknown", () => {
   const r = judgeDependabotCaller(
     { uses: [triage(OLD), promoter(NEW)] },
     fetchBy({ [OLD]: null, [NEW]: new Error("net") }),
   );
-  assert.deepEqual(r.unreachable, [{ role: "triage", ref: OLD }]);
+  assert.equal("unreachable" in r, false);
   assert.deepEqual(r.unknown, [{ role: "promoter", ref: NEW }]);
   assert.deepEqual(r.stale, []);
   assert.equal(r.ok, false);
