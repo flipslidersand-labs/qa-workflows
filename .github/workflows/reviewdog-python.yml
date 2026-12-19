@@ -42,6 +42,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # pip のキャッシュを job ごとの一時領域(RUNNER_TEMP)に分ける。共有の ~/.cache/pip だと、
+      # 別 job が置いた wheel を後続 job が使いうる (#255)
+      - name: Isolate PIP_CACHE_DIR per job
+        run: echo "PIP_CACHE_DIR=$RUNNER_TEMP/pip-cache" >> "$GITHUB_ENV"
+
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
