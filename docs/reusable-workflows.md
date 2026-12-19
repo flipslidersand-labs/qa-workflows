@@ -55,7 +55,7 @@ jobs:
 ### python-test
 
 clean な `pip install -e ".[dev]"` の後に ruff（`check` と `format --check`）と pytest を実行する。
-**pytest-cov を dev extras に宣言必須**。ruff の版は `ruff-version` 入力 > caller の `.pre-commit-config.yaml` の ruff-pre-commit `rev`（先頭の `v` を除く）> 最新、の優先順で決まる。pre-commit と CI の版の正本は `rev` の1箇所。
+**pytest-cov を dev extras に宣言必須**。ruff の版は `ruff-version` 入力 > caller の `.pre-commit-config.yaml` の ruff-pre-commit `rev`（先頭の `v` を除く）> 固定の既定版(`0.17.8`)、の優先順で決まる。pre-commit と CI の版の正本は `rev` の1箇所。
 
 | input | 既定 | 説明 |
 |---|---|---|
@@ -70,7 +70,7 @@ clean な `pip install -e ".[dev]"` の後に ruff（`check` と `format --check
 | `pytest-args` | `""` | pytest への追加引数（例: `-k "not gpu"`）。env 経由で shlex 分割する（引用符は解釈される。glob・`$` 展開・コマンド置換はされない #83） |
 | `run-tests` | `true` | false で lint / format のみ実行 |
 | `run-lint` | `true` | ruff を実行するか |
-| `ruff-version` | `""` | 明示指定が最優先。空なら `.pre-commit-config.yaml`（リポ直下）の ruff-pre-commit rev、無ければ最新 |
+| `ruff-version` | `""` | 明示指定が最優先。空なら `.pre-commit-config.yaml`（リポ直下）の ruff-pre-commit rev、無ければ固定の既定版 `0.17.8` |
 | `type-check` | `""` | 型検査ツール。空なら実行しない。`pyright` / `mypy` 以外はエラー。Lint の後・pytest の前に同じ job で実行する |
 | `type-check-paths` | `""` | 対象パス（空白区切り）。空なら `[tool.pyright]` / `[tool.mypy]` の設定に任せる |
 | `type-check-version` | `""` | 固定版。空なら依存に入っている版（log に出る）。指定すると `pip install "<tool>==<版>"`。未導入だと失敗 |
@@ -166,7 +166,7 @@ caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff
 #### pre-commit と言語別 lint の役割分担・移行（#94）
 
 - **役割分担**: 全ファイルの合否判定の正本は `pre-commit`。`reviewdog-*` は PR の差分への行コメント用で、合否の正本にしない（`fail-on-error` の既定も `false`）。
-- **reviewdog-python の ruff**: 現状は `pip install ruff`（最新版）で、`.pre-commit-config.yaml` の rev を読まない。当面はそのまま残す。差分コメント用で、合否は `pre-commit` と `python-test` が決めるため。版を rev に揃えるかは別 Issue で扱う（input・既定値は変えない）。
+- **reviewdog-python の ruff**: 現状は `pip install "ruff==0.17.8"` で版を固定しており、`.pre-commit-config.yaml` の rev は読まない。差分コメント用で、合否は `pre-commit` と `python-test` が決めるため。版を rev に揃えるかは別 Issue で扱う（input・既定値は変えない）。
 - **移行期間の二重実行**: caller が `pre-commit` を導入しても、`python-test` の ruff と `reviewdog-python` は止めず、二重実行を許容する。期限は、caller が `pre-commit` を必須チェックにして、`pre-commit` が通る状態で 1 回以上マージできた時点まで。
 - **削除の条件**: 上の期限後に、caller で `pre-commit` の hook が ruff を含み、`python-test` の ruff と結果が食い違わないことを確認できたら、caller 側で重複する lint の呼び出し（差分コメントが不要な `reviewdog-*`）を外してよい。差分コメントが要るなら残す。`python-test` 内の ruff は rev を読むので版は揃っており、削除対象にしない。
 
@@ -338,8 +338,12 @@ caller は `contents: read` を宣言し、`pull_request` の types に `edited`
 | zizmor | `.github/workflows/lint.yml`(`ZIZMOR_VERSION`) | 1.31.1 | https://pypi.org/project/zizmor/ |
 | jq | `.github/workflows/lint.yml`(`JQ_VERSION`) | 1.7.1 | https://github.com/jqlang/jq/releases |
 | gitleaks | `.github/workflows/gitleaks.yml`(`gitleaks-version` 入力の既定値) | 8.30.1 | https://github.com/gitleaks/gitleaks/releases |
+| ruff(reviewdog-python) | `.github/workflows/reviewdog-python.yml`(Install ruff の `ruff==`) | 0.17.8 | https://pypi.org/project/ruff/ |
+| ruff(python-test の fallback) | `.github/workflows/python-test.yml`(`RUFF_SPEC`。入力も rev も無いときだけ使う) | 0.17.8 | 同上。reviewdog-python と同じ版に揃える |
+| pytest | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 9.2.0 | https://pypi.org/project/pytest/ |
+| pytest-cov | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 7.1.0 | https://pypi.org/project/pytest-cov/ |
 
-pyright・mypy・ruff は reusable の入力(`type-check-version`・`ruff-version`)で caller が版を渡す。このリポの workflow に固定値は無いので表に含めない。
+pyright・mypy は reusable の入力(`type-check-version`)、ruff は入力 `ruff-version` や caller の rev で caller が版を渡す。上の ruff は、それらが無いときの既定版だけを指す。
 
 ## caller 早見表
 
