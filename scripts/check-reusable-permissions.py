@@ -31,13 +31,13 @@ def is_reusable(lines):
         for nxt in lines[i + 1:]:
             if not nxt.strip() or nxt.lstrip().startswith("#"):
                 continue
-            if not nxt[0].isspace():
+            if not nxt[0].isspace() and not re.match(r"-(\s|$)", nxt):   # インデント 0 のブロック配列は on: の本体
                 break
             body.append(nxt)
         if not body:
             return False
         first = min(len(b) - len(b.lstrip()) for b in body)   # on: 直下のインデント(2 とは限らない)
-        return any(len(b) - len(b.lstrip()) == first and WC_ITEM.match(b.strip()) for b in body)
+        return any(len(b) - len(b.lstrip()) == first and WC_ITEM.match(re.sub(r"\s+#.*$", "", b.strip())) for b in body)
     return False
 
 

@@ -111,7 +111,13 @@ if echo "$out" | grep -q '^FAIL'; then fail=1; fi
 if ! echo "$out" | grep -q '^ok'; then ng "node 出力に ok が無い"; fi
 
 # action.yml は lib.js の main() を呼ぶだけ (script 本体は lib.js にある)
-if grep -qF "require(process.env.COV_ACTION_PATH + '/lib.js').main({ github, context })" "$ACT/action.yml"; then ok "action.yml: lib.js の main() を呼ぶ"; else ng "action.yml: main() 呼び出しが無い"; fi
+has_main_call() { grep -qF "await require(process.env.COV_ACTION_PATH + '/lib.js').main({ github, context })" "$1"; }
+if has_main_call "$ACT/action.yml"; then ok "action.yml: lib.js の main() を await して呼ぶ"; else ng "action.yml: await main() 呼び出しが無い"; fi
+# 照合が await を見ていること: await を落とした action.yml は不一致になる
+MUT="$(mktemp -d)"
+sed 's/await require(/require(/' "$ACT/action.yml" > "$MUT/action.yml"
+if has_main_call "$MUT/action.yml"; then ng "action.yml: await を落とした版が通ってしまう"; else ok "action.yml: await を落とした版は検出される"; fi
+rm -rf "$MUT"
 
 # input -> env の配線 (input 名と env 名の取り違えを検出)
 for pair in language:COV_LANGUAGE pct:COV_PCT threshold:COV_THRESHOLD working-directory:COV_WORKING_DIRECTORY error:COV_ERROR; do
