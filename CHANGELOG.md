@@ -21,6 +21,7 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 - `lint`: 検査用 venv の pyyaml を 6.0.5 にそろえる (#245)
 - `refactor`: dependabot-auto-merge・coverage-comment・word-split の重複を減らす(挙動は変えない) (#267)
 - `test`: word-split・coverage-comment のテストが退行を検出できるようにする (#281)
+- `rust-test`・`reviewdog-rust`・`pre-deploy`: 到達しない分岐を削る(挙動は変えない) (#284)
 
 #### Fixed
 - `dep-policy`: override・profile の @版・複数 package.json の誤合格を直す (#219)
