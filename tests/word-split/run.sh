@@ -32,6 +32,15 @@ differs quoted-k '-k "a and b"'
 differs quoted-m "-m 'not integration'"
 differs glob "*.txt"
 differs dollar '$HOME'
+# clippy-deny: lint ごとに -D を付ける (workflow と同じ組み立て)。空なら -D を付けない
+deny_argv() { (V="$1" bash -c 'read -r -a DENY_ARR <<< "$V"; DENY_FLAGS=(); for lint in ${DENY_ARR[@]+"${DENY_ARR[@]}"}; do DENY_FLAGS+=(-D "$lint"); done; printf "<%s>" clippy -- ${DENY_FLAGS[@]+"${DENY_FLAGS[@]}"}; echo'); }
+deny_expect() { # name value expected
+  n="$(deny_argv "$2")"
+  if [ "$n" = "$3" ]; then echo "ok   deny  $1: $n"; else echo "FAIL deny $1: got=$n want=$3"; fail=1; fi
+}
+deny_expect one "warnings" "<clippy><--><-D><warnings>"
+deny_expect two "warnings clippy::pedantic" "<clippy><--><-D><warnings><-D><clippy::pedantic>"
+deny_expect empty "" "<clippy><-->"
 # 各 workflow が実際にこの配列化を使っていることの確認
 chk() { grep -qF -- "$2" "$WF/$1" && echo "ok   uses  $1: $2" || { echo "FAIL $1 に '$2' が無い"; fail=1; }; }
 chk python-test.yml 'read -r -a TEST_PATH_ARR <<< "$TEST_PATH"'
@@ -39,6 +48,7 @@ chk go-test.yml 'read -r -a FLAGS <<< "$TEST_FLAGS"'
 chk rust-test.yml 'read -r -a DEPS <<< "$SYSTEM_DEPS"'
 chk rust-test.yml 'read -r -a CLIPPY_ARR <<< "$CLIPPY_ARGS"'
 chk rust-test.yml 'read -r -a DENY_ARR <<< "$CLIPPY_DENY"'
+chk rust-test.yml 'DENY_FLAGS+=(-D "$lint")'
 chk rust-test.yml 'read -r -a TEST_ARR <<< "$TEST_ARGS"'
 # pytest-args: env + shlex + mapfile -d ''
 chk python-test.yml 'PYTEST_ARGS: ${{ inputs.pytest-args }}'
