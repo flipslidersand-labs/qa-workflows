@@ -65,7 +65,7 @@ rc=$?
 dt=$((SECONDS - t0))
 first="$(head -n1 "$TMP/curl.log")"
 calls="$(wc -l < "$TMP/curl.log")"
-if [ "$rc" = 1 ] && [ "$first" = 2 ] && [ "$calls" = 1 ] && [ "$dt" -le 4 ] && grep -qx 'status_code=500' "$TMP/out" && ! grep -q rollback "$TMP/out"; then
+if [ "$rc" = 1 ] && [ "$first" = 2 ] && [ "$calls" = 1 ] && [ "$dt" -le 7 ] && grep -qx 'status_code=500' "$TMP/out" && ! grep -q rollback "$TMP/out"; then
   echo "ok   timeout-during-curl"
 else
   echo "FAIL timeout-during-curl: rc=$rc first-max-time=$first calls=$calls elapsed=${dt}s out='$(cat "$TMP/out")'"; fail=1

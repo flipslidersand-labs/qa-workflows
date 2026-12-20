@@ -42,6 +42,15 @@ jobs:
       working-directory: tests/smoke/rust
       run-coverage: false
 
+  # caller の既定経路(run-coverage: true = cargo-llvm-cov の導入・計測・lcov 集計)を自リポで通す。
+  # 上の rust と同じ run で 2 回呼ぶため artifact-suffix を分ける
+  rust-coverage:
+    uses: ./.github/workflows/rust-test.yml
+    with:
+      working-directory: tests/smoke/rust
+      coverage-threshold: 0
+      artifact-suffix: coverage
+
   # reviewdog の投稿ステップだけ continue-on-error のため contents: read のままで緑になる (#176)。
   # strict-ruff: true で ruff 実行 step の continue-on-error を外し、ruff の起動失敗・設定破損を
   # job の失敗として伝える (#187)。caller は既定 false のまま
@@ -50,3 +59,10 @@ jobs:
     with:
       strict-ruff: true
       working-directory: tests/smoke/python
+
+  # reviewdog-rust の配線(rustup・clippy・reviewdog/action-setup)を自リポで通す。
+  # 投稿は continue-on-error のため contents: read のままで緑になる。診断の疎通は tests/reviewdog-rust/run.sh で確かめる (#305)
+  reviewdog-rust:
+    uses: ./.github/workflows/reviewdog-rust.yml
+    with:
+      working-directory: tests/smoke/rust
