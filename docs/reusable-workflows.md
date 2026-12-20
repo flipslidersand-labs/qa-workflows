@@ -41,7 +41,7 @@ jobs:
 
 | input | 既定 | 説明 |
 |---|---|---|
-| `go-version` | `1.23` | Go バージョン |
+| `go-version` | `""` | Go バージョン。空なら `working-directory` の `go.mod` から読む |
 | `coverage-threshold` | `60` | 最低カバレッジ（%）。vet/build/test 全パッケージ総計で gate |
 | `test-flags` | `-race -timeout 60s` | go test フラグ。空白区切りで分割される。引用符は解釈されない |
 | `working-directory` | `.` | 実行ディレクトリ |
@@ -102,7 +102,7 @@ fmt + clippy + test（`run-coverage` で cargo-llvm-cov による coverage gate�
 | `run-coverage` | `true` | `cargo-llvm-cov` で計測・gate（false なら `cargo test` のみ） |
 
 eBPF / Wasm component 等の特殊ビルドは `test-args` で対象から外し、専用 job で別途担保する。
-self-hosted（linux-general）では `~/.cargo/bin` の権限エラーを避けるため `runner: ubuntu-latest` を指定する場合がある。
+`CARGO_HOME` と `RUSTUP_HOME` は job ごとの `RUNNER_TEMP` に分けるため、self-hosted でも `~/.cargo/bin` の権限エラーは起きない。`runner: ubuntu-latest` に逃がす必要は無い。
 
 ### node-test
 
@@ -261,7 +261,7 @@ output: `rollback`（true/false）、`status-code`。
 |---|---|---|
 | `app-dir` | `.` | アプリのディレクトリ |
 | `base-url` | `http://app:5173` | テスト対象 URL |
-| `node-version` | `20` | Node バージョン |
+| `node-version` | `20` | 未使用・非推奨（Docker で動くため参照しない。互換のため入力だけ残す） |
 
 secret: `APP_ENV`（任意）。
 
@@ -282,7 +282,10 @@ secret: `QA_PLATFORM_TOKEN`（**必須**）。
 
 ### dependabot-auto-merge / dependabot-auto-merge-minor
 
-triage（patch は即マージ、minor は待機ラベル、major・security は手動）と、待機ラベル付き minor の 24h 後昇格（cron）。
+triage（ラベルを付けるだけ。patch は `patch-pending`、minor は `minor-pending`、major・security は手動）と、
+待機ラベル付き PR の昇格（cron）。マージは昇格側（`dependabot-auto-merge-minor`）が担い、
+待機は patch 0h・minor 24h、条件は全チェック成功かつ MERGEABLE で、`--squash` で直接マージする。
+triage だけを入れた caller では何もマージされないので、両方を入れる。
 caller は `contents: write` と `pull-requests: write` を宣言する。詳細は README。
 
 | workflow | input | secret |
@@ -353,6 +356,7 @@ caller は `contents: read` を宣言し、`pull_request` の types に `edited`
 | jq | `.github/workflows/lint.yml`(`JQ_VERSION`) | 1.7.1 | https://github.com/jqlang/jq/releases |
 | gitleaks | `.github/workflows/gitleaks.yml`(`gitleaks-version` 入力の既定値) | 8.30.1 | https://github.com/gitleaks/gitleaks/releases |
 | ruff(reviewdog-python) | `.github/workflows/reviewdog-python.yml`(Install ruff の `ruff==`) | 0.17.8 | https://pypi.org/project/ruff/ |
+| reviewdog(reviewdog-python) | `.github/workflows/reviewdog-python.yml`(reviewdog/action-setup の `reviewdog_version`) | v0.21.3 | https://github.com/reviewdog/reviewdog/releases |
 | ruff(python-test の fallback) | `.github/workflows/python-test.yml`(`RUFF_SPEC`。入力も rev も無いときだけ使う) | 0.17.8 | 同上。reviewdog-python と同じ版に揃える |
 | pytest | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 9.2.0 | https://pypi.org/project/pytest/ |
 | pytest-cov | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 7.1.0 | https://pypi.org/project/pytest-cov/ |

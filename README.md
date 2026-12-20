@@ -104,8 +104,8 @@ jobs:
 | `gitleaks.yml` | シークレット静的スキャン(gitleaks OSS CLI) |
 | `no-ai-artifacts.yml` | AI 作業副産物(`.claude/` 配下・`.mcp.json`)の追跡を検出して失敗にする |
 | `trivy-scan.yml` | 脆弱性/設定ミススキャン(trivy) + Code Scanning SARIF連携 |
-| `dependabot-auto-merge.yml` | Dependabot PRのtriage(patch即マージ/minor待機ラベル/major・security手動レビュー) |
-| `dependabot-auto-merge-minor.yml` | minor待機ラベルのPRを24h経過後にauto-merge昇格(cron) |
+| `dependabot-auto-merge.yml` | Dependabot PRのtriage(ラベルを付けるだけ。patch/minorは待機ラベル、major・security手動レビュー) |
+| `dependabot-auto-merge-minor.yml` | 待機ラベルのPRを昇格してマージ(cron。patchは待機0h、minorは24h。全チェック成功とMERGEABLEが条件) |
 | `pr-title.yml` | PRタイトルのConventional Commits検査(違反時は正しい例と`gh pr edit`コマンドを表示) |
 | `dep-policy.yml` | 依存ベースラインからの drift 検知（既定は警告のみの助言） |
 | `node-test.yml` | install → lint → build → test（package.json に該当 script が無ければ skip） |
@@ -253,9 +253,8 @@ jobs:
 
 前提と注意:
 
-- `gh pr merge --auto` を使うため、caller リポで **Settings → Allow auto-merge** を有効にし、
-  「CI green を条件に」するには branch protection の required checks を設定しておくこと
-  （required checks が無いと auto-merge は即時マージになる）。
+- triage はラベルを付けるだけで、マージは promoter（`dependabot-auto-merge-minor.yml`）が担う
+  （patch は待機 0h、minor は 24h。全チェック成功と MERGEABLE が条件）。両方の caller が要る。
 - **セキュリティ更新の除外には `alert-token` secret が必要**。fetch-metadata の `alert-lookup` は
   `github.token` では動かないため、`Dependabot alerts: Read only` 権限の fine-grained PAT か
   App トークンを渡す。未指定の場合、セキュリティ更新も通常の patch/minor と同じく自動処理される
