@@ -66,6 +66,10 @@ jobs:
       # 置かない規約を機械で守る。例外は行末 `# allow-permissions: 理由`。
       - name: Check reusable workflows declare no permissions
         run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/perm-venv"
+          "$RUNNER_TEMP/perm-venv/bin/pip" install --quiet "pyyaml==6.0.5"
+          export PATH="$RUNNER_TEMP/perm-venv/bin:$PATH"
           bash tests/reusable-permissions/run.sh
           python3 scripts/check-reusable-permissions.py .github/workflows/*.yml
 
