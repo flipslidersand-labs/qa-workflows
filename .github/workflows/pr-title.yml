@@ -76,7 +76,10 @@ jobs:
             suggestion="chore: ${suggestion}"
           fi
 
-          cmd="gh pr edit ${PR_NUMBER} --title \"${suggestion//\"/\\\"}\""
+          # メンテナがそのまま貼るコマンドなので、タイトルはシングルクオートで囲み、
+          # 中の ' は '\'' に置換する($()・バッククォート・末尾の \ を展開させない)
+          sq="'\\''"
+          cmd="gh pr edit ${PR_NUMBER} --title '${suggestion//\'/${sq}}'"
 
           echo "::error title=PR title が Conventional Commits 形式ではありません::${reason}。修正例: ${suggestion}"
           {
