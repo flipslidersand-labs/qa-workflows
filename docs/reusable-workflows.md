@@ -353,6 +353,7 @@ caller は `contents: read` を宣言し、`pull_request` の types に `edited`
 | jq | `.github/workflows/lint.yml`(`JQ_VERSION`) | 1.7.1 | https://github.com/jqlang/jq/releases |
 | gitleaks | `.github/workflows/gitleaks.yml`(`gitleaks-version` 入力の既定値) | 8.30.1 | https://github.com/gitleaks/gitleaks/releases |
 | ruff(reviewdog-python) | `.github/workflows/reviewdog-python.yml`(Install ruff の `ruff==`) | 0.17.8 | https://pypi.org/project/ruff/ |
+| reviewdog(reviewdog-python) | `.github/workflows/reviewdog-python.yml`(reviewdog/action-setup の `reviewdog_version`) | v0.21.3 | https://github.com/reviewdog/reviewdog/releases |
 | ruff(python-test の fallback) | `.github/workflows/python-test.yml`(`RUFF_SPEC`。入力も rev も無いときだけ使う) | 0.17.8 | 同上。reviewdog-python と同じ版に揃える |
 | pytest | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 9.2.0 | https://pypi.org/project/pytest/ |
 | pytest-cov | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 7.1.0 | https://pypi.org/project/pytest-cov/ |

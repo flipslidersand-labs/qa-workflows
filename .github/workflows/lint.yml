@@ -47,7 +47,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/pyright-venv"
-          "$RUNNER_TEMP/pyright-venv/bin/pip" install --quiet "pyright==${PYRIGHT_VERSION}"
+          # pyyaml は tests/type-check と tests/gitleaks-scan-mode が workflow を読むために使う(この venv の python3)
+          "$RUNNER_TEMP/pyright-venv/bin/pip" install --quiet "pyright==${PYRIGHT_VERSION}" "pyyaml==6.0.5"
           echo "$RUNNER_TEMP/pyright-venv/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pyright-venv/bin/pyright" --version
 
@@ -195,7 +196,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/jqbin"
-          curl -fsSL -o "$RUNNER_TEMP/jqbin/jq" \
+          curl -fsSL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/jqbin/jq" \
             "https://github.com/jqlang/jq/releases/download/jq-${JQ_VERSION}/jq-linux-amd64"
           echo "${JQ_SHA256}  $RUNNER_TEMP/jqbin/jq" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/jqbin/jq"

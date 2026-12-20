@@ -56,7 +56,9 @@ jobs:
 
       - uses: reviewdog/action-setup@d8a7baabd7f3e8544ee4dbde3ee41d0011c3a93f # v1
         with:
-          reviewdog_version: latest
+          # latest だと毎回 GitHub API に最新タグを問い合わせ、通信失敗で落ちるため固定する。
+          # 版の管理は docs/reusable-workflows.md の固定版の表
+          reviewdog_version: v0.21.3
 
       # reviewdog/action-ruff は存在しない（#774 実装時の誤り）。ruff は
       # reviewdog 連携用の rdjson 出力形式をネイティブサポートしているため、

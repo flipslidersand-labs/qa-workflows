@@ -6,8 +6,8 @@ set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 W="$ROOT/.github/workflows/python-test.yml"; FX="$ROOT/tests/type-check/fixture"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-PY3=python3; "$PY3" -c 'import yaml' 2>/dev/null || PY3=/usr/bin/python3
-"$PY3" -I - "$W" "$T" <<'PY' || { echo "FAIL extract"; exit 1; }
+python3 -c 'import yaml' 2>/dev/null || { echo "FAIL python3 に pyyaml が無い(lint.yml の venv か pip install pyyaml)"; exit 1; }
+python3 -I - "$W" "$T" <<'PY' || { echo "FAIL extract"; exit 1; }
 import sys, yaml
 steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["test"]["steps"]
 for name, f in (("Set up type checker", "setup.sh"), ("Type check", "check.sh")):
