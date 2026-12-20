@@ -134,4 +134,17 @@ mkdir -p "$TMP/r/sub"; printf '{broken' > "$TMP/r/sub/package.json"
 printf 'dependency_profile: node-t2@1\n' > "$TMP/r/dep-policy.yaml"
 run_case broken-package-json 2
 
+# 11. #285: profile の tools に無い名前の override も expires を検査する
+fresh; pkg . 5.9.3 3.6.2 9.31.0
+printf 'dependency_profile: node-t2@1\noverrides:\n  esslint:\n    version: "9.30.0"\n    reason: x\n    expires: "2026-13-40"\n' > "$TMP/r/dep-policy.yaml"
+run_case unknown-override-invalid-expires 2
+
+fresh; pkg . 5.9.3 3.6.2 9.31.0
+printf 'dependency_profile: node-t2@1\noverrides:\n  esslint:\n    version: "9.30.0"\n    reason: x\n    expires: "2000-01-01"\n' > "$TMP/r/dep-policy.yaml"
+run_case unknown-override-expired 1
+
+fresh; pkg . 5.9.3 3.6.2 9.31.0
+printf 'dependency_profile: node-t2@1\noverrides:\n  esslint:\n    version: "9.30.0"\n    reason: x\n    expires: "2999-01-01"\n' > "$TMP/r/dep-policy.yaml"
+run_case unknown-override-future 0
+
 exit $fail
