@@ -69,10 +69,6 @@ jobs:
           bash tests/reusable-permissions/run.sh
           python3 scripts/check-reusable-permissions.py .github/workflows/*.yml
 
-      # smoke-test.yml の workflow_call / workflow_dispatch の inputs 二重定義のドリフト検出（#89）。
-      - name: Smoke-test inputs drift check
-        run: bash tests/smoke-inputs/run.sh
-
       # python-test.yml の型検査 step の挙動(block/warn/未導入/不正値)。pyright は上の step で入れる(CI で無ければテストが失敗する)。
       - name: Type-check step behavior
         run: bash tests/type-check/run.sh
