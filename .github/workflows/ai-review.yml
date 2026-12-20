@@ -72,11 +72,7 @@ jobs:
           # 緑のまま黙って空振りさせず、skip の理由を明示する。
           if [ -z "$BASE_REF" ]; then
             echo "::warning::github.base_ref が空（PR 以外のイベント）のため AI レビューを skip します（レビューできていません）"
-            {
-              echo "diff<<DIFF_EOF"
-              echo "DIFF_EOF"
-              echo "lines=0"
-            } >> "$GITHUB_OUTPUT"
+            echo "lines=0" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           PATHSPECS=(".")
@@ -89,11 +85,6 @@ jobs:
           # 後続の review step には、env（OS の引数長上限がある）ではなくこのファイルで渡す
           head -n "$MAX_DIFF_LINES" "$RUNNER_TEMP/full.diff" > "$RUNNER_TEMP/review.diff"
           DIFF=$(cat "$RUNNER_TEMP/review.diff")
-          {
-            echo "diff<<DIFF_EOF"
-            echo "$DIFF"
-            echo "DIFF_EOF"
-          } >> "$GITHUB_OUTPUT"
           # 空 diff は 0 行（echo "" は wc -l で 1 を返すため明示判定）
           if [ -z "$DIFF" ]; then
             LINE_COUNT=0
