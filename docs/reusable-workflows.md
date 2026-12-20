@@ -288,7 +288,7 @@ caller は `contents: write` と `pull-requests: write` を宣言する。詳細
 | workflow | input | secret |
 |---|---|---|
 | `dependabot-auto-merge` | `runner`(`""`) | `alert-token`（任意。**未指定だと security 更新も自動処理される**。Dependabot secrets に登録） |
-| `dependabot-auto-merge-minor` | `runner`(`""`) | なし |
+| `dependabot-auto-merge-minor` | `runner`(`""`)、`dry-run`(`false`。`true` ならマージ・ラベル変更をせず各 PR の判定だけをログに出す。導入前の確認用) | なし |
 
 ### pre-commit フックの版の周期更新(reusable なし)
 
@@ -356,8 +356,13 @@ caller は `contents: read` を宣言し、`pull_request` の types に `edited`
 | ruff(python-test の fallback) | `.github/workflows/python-test.yml`(`RUFF_SPEC`。入力も rev も無いときだけ使う) | 0.17.8 | 同上。reviewdog-python と同じ版に揃える |
 | pytest | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 9.2.0 | https://pypi.org/project/pytest/ |
 | pytest-cov | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 7.1.0 | https://pypi.org/project/pytest-cov/ |
+| pyright(lint.yml 自身のテスト用) | `.github/workflows/lint.yml`(`PYRIGHT_VERSION`) | 1.1.414 | https://pypi.org/project/pyright/ |
+| pre-commit | `.github/workflows/pre-commit.yml`(Install pre-commit の `pre-commit==`。lint.yml は同じ版をここから読む) | 4.7.0 | https://pypi.org/project/pre-commit/ |
+| pip-audit | `.github/workflows/pre-deploy.yml`(`pip-audit==`) | 2.10.1 | https://pypi.org/project/pip-audit/ |
+| pyyaml(dep-policy) | `.github/workflows/dep-policy.yml`(`pyyaml==`) | 6.0.5 | https://pypi.org/project/PyYAML/ |
+| pyyaml(lint.yml) | `.github/workflows/lint.yml`(`pyyaml==`。2 か所) | 6.0.5 | 同上。dep-policy と同じ版に揃える |
 
-pyright・mypy は reusable の入力(`type-check-version`)、ruff は入力 `ruff-version` や caller の rev で caller が版を渡す。上の ruff は、それらが無いときの既定版だけを指す。
+lint.yml の pyright は、このリポ自身のテストのために固定したもので、caller には影響しない。caller の型検査では、pyright・mypy は reusable の入力(`type-check-version`)、ruff は入力 `ruff-version` や caller の rev で caller が版を渡す。上の ruff は、それらが無いときの既定版だけを指す。
 
 ## caller 早見表
 
