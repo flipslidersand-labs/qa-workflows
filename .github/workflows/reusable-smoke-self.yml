@@ -59,3 +59,10 @@ jobs:
     with:
       strict-ruff: true
       working-directory: tests/smoke/python
+
+  # reviewdog-rust の配線(rustup・clippy・reviewdog/action-setup)を自リポで通す。
+  # 投稿は continue-on-error のため contents: read のままで緑になる。診断の疎通は tests/reviewdog-rust/run.sh で確かめる (#305)
+  reviewdog-rust:
+    uses: ./.github/workflows/reviewdog-rust.yml
+    with:
+      working-directory: tests/smoke/rust
