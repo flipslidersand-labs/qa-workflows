@@ -8,7 +8,6 @@ flipslidersand-labs の reusable GitHub Actions workflows(public)。input 仕様
 actionlint -color                                              # 要 actionlint + shellcheck
 bash scripts/check-or-true.sh                                  # `|| true` の握りつぶし(許容は行末 `# allow-true: 理由`)
 python3 scripts/check-reusable-permissions.py .github/workflows/*.yml   # reusable に permissions を置かない
-bash tests/smoke-inputs/run.sh                                 # smoke-test.yml の inputs 二重定義のずれ
 ```
 
 ほかの検査は `tests/<名前>/run*.sh`。追加のツールが要らない `run*.sh` は、置くだけで lint が走らせる。ツールが要る `run*.sh` は `tests/<名前>/NEEDS_TOOLS`(空でよい印。lint は有無だけを見る)を置き、`.github/workflows/lint.yml` に専用の step を足す(#213)。`*.test.mjs` は印を置かず、専用の step が無いと lint が赤になる。
