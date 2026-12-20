@@ -6,7 +6,7 @@ on:
       node-version:
         description: Node バージョン
         type: string
-        default: "20"
+        default: "22"
       package-manager:
         description: パッケージマネージャ（npm / pnpm / yarn）
         type: string

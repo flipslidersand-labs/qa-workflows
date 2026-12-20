@@ -14,7 +14,7 @@ on:
       node-version:
         description: "未使用・非推奨(この workflow は Docker で動かすため参照しない)。互換のため入力だけ残す"
         type: string
-        default: "20"
+        default: "22"
       timeout-minutes:
         description: >-
           job の最大実行時間（分）。超過すると job をキャンセルする
