@@ -178,10 +178,26 @@ caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff
 
 #### pre-commit と言語別 lint の役割分担・移行（#94）
 
-- **役割分担**: 全ファイルの合否判定の正本は `pre-commit`。`reviewdog-*` は PR の差分への行コメント用で、合否の正本にしない（`fail-on-error` の既定も `false`）。
-- **reviewdog-python の ruff**: 現状は `pip install "ruff==0.17.8"` で版を固定しており、`.pre-commit-config.yaml` の rev は読まない。差分コメント用で、合否は `pre-commit` と `python-test` が決めるため。版を rev に揃えるかは別 Issue で扱う（input・既定値は変えない）。
-- **移行期間の二重実行**: caller が `pre-commit` を導入しても、`python-test` の ruff と `reviewdog-python` は止めず、二重実行を許容する。期限は、caller が `pre-commit` を必須チェックにして、`pre-commit` が通る状態で 1 回以上マージできた時点まで。
-- **削除の条件**: 上の期限後に、caller で `pre-commit` の hook が ruff を含み、`python-test` の ruff と結果が食い違わないことを確認できたら、caller 側で重複する lint の呼び出し（差分コメントが不要な `reviewdog-*`）を外してよい。差分コメントが要るなら残す。`python-test` 内の ruff は rev を読むので版は揃っており、削除対象にしない。
+**役割分担**（Python の ruff の例）:
+
+| job | 役割 | 合否への関与 | ruff の版の決まり方 |
+|---|---|---|---|
+| `pre-commit` | Lint の正本。全ファイルを `.pre-commit-config.yaml` のフックで検査する | 決める（必須チェックにする） | caller の `rev`（`pre-commit` が直接使う） |
+| `python-test` の `run-lint` | 移行期間は残す。移行後に caller が `run-lint: false` にできる（下記）。pytest・型検査は残る | 移行期間は決める。移行後は `pre-commit` に任せる | `ruff-version` 入力 > caller の `rev` > 既定版 `0.17.8` |
+| `reviewdog-python` | PR の差分へのインラインコメント用 | 決めない（`fail-on-error` の既定は `false`） | caller の `rev` > 既定版 `0.17.8`（#168）。入力は無い |
+
+`reviewdog-python` は caller の `.pre-commit-config.yaml`（リポ直下。`working-directory` 入力ではなく `GITHUB_WORKSPACE` 直下を見る。`python-test` と同じ）の ruff-pre-commit `rev` を読んで ruff を入れる。ファイルが無い・ruff-pre-commit が無い・`rev` が無いときは既定版 `0.17.8`。抜き出しロジックは `python-test` と同じで、`bash tests/ruff-rev/run.sh` が両 workflow を検証する。
+
+**移行手順**（caller が `pre-commit` を導入し、`python-test` の ruff を外すまで）:
+
+1. caller に `.pre-commit-config.yaml` を置き、ruff-pre-commit の hook（`ruff` と `ruff-format`）を入れる。`rev` が ruff の版の正本になる。
+2. caller の CI に `pre-commit` job（この reusable）を足す。この間、`python-test` の ruff と `reviewdog-python` は止めず、二重実行を許容する。
+3. `pre-commit` を必須チェックにし、通る状態で 1 回以上マージする。これが二重実行の期限。
+4. `pre-commit` の ruff hook と `python-test` の ruff の結果が食い違わないことを確認する（版は同じ `rev` から決まるので、食い違うなら設定の差。`pyproject.toml` の ruff 設定と hook の `args` を見比べる）。
+5. caller の `python-test` 呼び出しに `run-lint: false` を渡す。`run-tests`（pytest）と `type-check` は変わらず動く。`ruff-version` を渡していたなら不要になるので外す。
+6. `reviewdog-python` は、差分コメントが要る間は残す。不要なら caller の job を外す（外しても合否は変わらない）。
+
+戻し方: 手順 5 の `run-lint: false` を消せば `python-test` の ruff が戻る。`pre-commit` job が不要になったら必須チェックから外してから job を消す。
 
 ### gitleaks
 
@@ -355,9 +371,9 @@ caller は `contents: read` を宣言し、`pull_request` の types に `edited`
 | zizmor | `.github/workflows/lint.yml`(`ZIZMOR_VERSION`) | 1.31.1 | https://pypi.org/project/zizmor/ |
 | jq | `.github/workflows/lint.yml`(`JQ_VERSION`) | 1.7.1 | https://github.com/jqlang/jq/releases |
 | gitleaks | `.github/workflows/gitleaks.yml`(`gitleaks-version` 入力の既定値) | 8.30.1 | https://github.com/gitleaks/gitleaks/releases |
-| ruff(reviewdog-python) | `.github/workflows/reviewdog-python.yml`(Install ruff の `ruff==`) | 0.17.8 | https://pypi.org/project/ruff/ |
+| ruff(reviewdog-python の fallback) | `.github/workflows/reviewdog-python.yml`(`RUFF_SPEC`。rev が無いときだけ使う) | 0.17.8 | https://pypi.org/project/ruff/ |
 | reviewdog(reviewdog-python) | `.github/workflows/reviewdog-python.yml`(reviewdog/action-setup の `reviewdog_version`) | v0.21.3 | https://github.com/reviewdog/reviewdog/releases |
-| ruff(python-test の fallback) | `.github/workflows/python-test.yml`(`RUFF_SPEC`。入力も rev も無いときだけ使う) | 0.17.8 | 同上。reviewdog-python と同じ版に揃える |
+| ruff(python-test の fallback) | `.github/workflows/python-test.yml`(`RUFF_SPEC`。入力も rev も無いときだけ使う) | 0.17.8 | 同上。reviewdog-python の fallback と同じ版に揃える(`bash tests/ruff-rev/run.sh` が一致を検査する) |
 | pytest | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 9.2.0 | https://pypi.org/project/pytest/ |
 | pytest-cov | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 7.1.0 | https://pypi.org/project/pytest-cov/ |
 | pyright(lint.yml 自身のテスト用) | `.github/workflows/lint.yml`(`PYRIGHT_VERSION`) | 1.1.414 | https://pypi.org/project/pyright/ |
