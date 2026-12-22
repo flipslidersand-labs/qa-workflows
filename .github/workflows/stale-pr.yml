@@ -2,7 +2,7 @@ name: Stale PR (Reusable)
 
 # 呼び出し側で必ず job-level permissions (pull-requests: write, issues: write)
 # を宣言すること。このファイル自身は permissions を要求しない
-# （#772/#774 のインシデントで学んだ教訓: reusable workflow がここで
+# （過去のインシデントで学んだ教訓: reusable workflow がここで
 # permissions を要求すると、呼び出し元が宣言していない場合に GitHub が
 # ワークフロー全体のスケジュールを拒否する）
 

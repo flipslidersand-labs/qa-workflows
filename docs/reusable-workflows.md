@@ -413,7 +413,7 @@ lint.yml の pyright は、このリポ自身のテストのために固定し�
 | `stale-pr` | `pull-requests: write` と `issues: write`（冒頭コメント） | 必須 input なし。`days-before-stale` / `days-before-close` | `stale-pr` | |
 | `pr-title` | `contents: read`（冒頭コメント） | 必須 input なし。`types` | `pr-title` | トリガーに `edited` を含める。内部 job 名は `pr-title-check` |
 
-permissions を caller で宣言しないと、reusable 側の要求との不整合で `startup_failure` や権限不足になる（#772/#774 の教訓）。
+permissions を caller で宣言しないと、reusable 側の要求との不整合で `startup_failure` や権限不足になる（過去のインシデントの教訓）。
 `runner` input は共通事項のとおり caller からは通常渡さない。
 
 ### job id 命名規約

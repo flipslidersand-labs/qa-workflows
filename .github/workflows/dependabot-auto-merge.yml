@@ -16,7 +16,7 @@ name: Dependabot Auto-merge Triage (Reusable)
 # 重要: このファイルは job-level permissions を宣言しない。
 # reusable workflow に permissions を書くと、caller が独自の permissions を
 # 宣言しておらず org default が read の場合に workflow 全体が startup_failure に
-# なる事故が起きたため(incident: qa-workflows#772, 2026-09-06)。
+# なる事故が起きたため(incident: 2026-09-06)。
 # caller は必ず自分の workflow 側で
 #   permissions:
 #     contents: write

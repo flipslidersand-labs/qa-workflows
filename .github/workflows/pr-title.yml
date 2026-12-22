@@ -8,7 +8,7 @@ name: PR Title (Reusable)
 #
 # 呼び出し側で job-level permissions (contents: read) を明記すること。
 # このファイル自身は permissions を要求しない
-# （#772/#774 インシデントの教訓。詳細は stale-pr.yml のコメント参照）
+# （過去のインシデントの教訓。詳細は stale-pr.yml のコメント参照）
 #
 # 呼び出し側の PR トリガーに `edited` を含めること（タイトル修正で再検査されるため）:
 #   on:
