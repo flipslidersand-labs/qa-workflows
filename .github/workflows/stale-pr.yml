@@ -50,11 +50,14 @@ jobs:
           days-before-issue-stale: ${{ inputs.days-before-issue-stale }}
           days-before-issue-close: ${{ inputs.days-before-issue-close }}
           stale-issue-label: stale
-          exempt-issue-labels: "keep-open,epic,needs-human"
+          # 除外ラベルは Issue 側が有効なときだけ渡す。Issue 無効（-1）のときに渡すと、
+          # 手で stale と keep-open 等を併用した Issue から更新時に stale が外れなくなる
+          exempt-issue-labels: ${{ inputs.days-before-issue-stale >= 0 && 'keep-open,epic,needs-human' || '' }}
+          # close が -1（クローズしない）のときは「-1日以内にクローズします」を出さない
           stale-issue-message: >-
-            この Issue は${{ inputs.days-before-issue-stale }}日間更新がありません。
-            ${{ inputs.days-before-issue-close }}日以内に更新がなければクローズします（reopen で復活できます）。
-            残す場合はコメントするか `keep-open` ラベルを付けてください。
+            ${{ inputs.days-before-issue-close >= 0
+            && format('この Issue は{0}日間更新がありません。{1}日以内に更新がなければクローズします（reopen で復活できます）。残す場合はコメントするか `keep-open` ラベルを付けてください。', inputs.days-before-issue-stale, inputs.days-before-issue-close)
+            || format('この Issue は{0}日間更新がありません。残す場合はコメントするか `keep-open` ラベルを付けてください。', inputs.days-before-issue-stale) }}
           close-issue-message: >-
             更新がなかったためクローズしました。再開する場合は reopen してください。
           close-issue-reason: not_planned
