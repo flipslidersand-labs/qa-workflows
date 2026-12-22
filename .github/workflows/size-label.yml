@@ -2,7 +2,7 @@ name: Size Label (Reusable)
 
 # 呼び出し側で必ず job-level permissions (pull-requests: write) を
 # 宣言すること。このファイル自身は permissions を要求しない
-# （#772/#774 インシデントの教訓。詳細は stale-pr.yml のコメント参照）
+# （過去のインシデントの教訓。詳細は stale-pr.yml のコメント参照）
 #
 # actions/size-label は実在しない（Issue #776 本文の誤り）。実在する
 # pascalgn/size-label-action を使う
