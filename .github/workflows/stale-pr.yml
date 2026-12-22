@@ -46,7 +46,7 @@ jobs:
           stale-pr-label: stale
           exempt-pr-labels: keep-alive
           # Issue 側は既定で対象外（-1）。滞留整理したいリポだけ input で有効にする
-          # （dev-platform#2360。値は dev-platform の stale.yml と同じ 60/30 を推奨）
+          # （値は stale 60 日 / close 30 日を推奨）
           days-before-issue-stale: ${{ inputs.days-before-issue-stale }}
           days-before-issue-close: ${{ inputs.days-before-issue-close }}
           stale-issue-label: stale

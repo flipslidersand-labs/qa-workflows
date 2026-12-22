@@ -38,7 +38,7 @@ override:
   related_issue: string # optional: URL to tracking issue
 
 
-# Drift check exit codes (dep-policy-check.sh)
+# Drift check exit codes (dep-policy-check.py)
 # 0: no drift
 # 1: drift detected, including expired overrides (warn; fails CI only with fail-on-drift=true)
 # 2: abnormal (missing profile or policy dir, invalid YAML or expires, exception; always fails CI)
