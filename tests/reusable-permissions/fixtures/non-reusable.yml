@@ -1,0 +1,9 @@
+name: x
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: x
+    steps: []

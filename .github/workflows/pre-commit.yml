@@ -1,0 +1,62 @@
+name: Pre-commit (Reusable)
+
+# caller の .pre-commit-config.yaml を CI で全ファイルに対して実行する (#166)。
+# フックの版は caller の .pre-commit-config.yaml が正本。pre-commit 本体の版だけここで == 固定する。
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: .pre-commit-config.yaml のあるディレクトリ
+        type: string
+        default: "."
+      python-version:
+        description: pre-commit を動かす Python バージョン
+        type: string
+        default: "3.12"
+      runner:
+        description: >-
+          実行 runner。未指定なら vars.GATE_RUNNER を使う
+          （caller は通常渡さない）
+        type: string
+        default: ""
+      timeout-minutes:
+        description: >-
+          job の最大実行時間（分）。超過すると job をキャンセルする
+          （caller は通常渡さない）
+        type: number
+        default: 15
+
+jobs:
+  pre-commit:
+    runs-on: ${{ inputs.runner != '' && inputs.runner || vars.GATE_RUNNER }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # フック環境と pip のキャッシュを job ごとの一時領域(RUNNER_TEMP)に分ける。
+      # 共有の ~/.cache だと、別 job が置いたフック環境・wheel を後続 job が使いうる (#255)
+      - name: Isolate PRE_COMMIT_HOME / PIP_CACHE_DIR per job
+        run: |
+          echo "PRE_COMMIT_HOME=$RUNNER_TEMP/pre-commit" >> "$GITHUB_ENV"
+          echo "PIP_CACHE_DIR=$RUNNER_TEMP/pip-cache" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      # self-hosted(ARC) は ~/.cache が NFS 共有で、並列 job が同じフック環境を作り合うと競合し、
+      # GitHub cache の restore/save も冗長なため github-hosted のみ有効にする (python-test.yml の pip cache と同じ扱い)
+      - name: Cache pre-commit environments
+        if: ${{ runner.environment == 'github-hosted' }}
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ inputs.python-version }}-${{ hashFiles(format('{0}/.pre-commit-config.yaml', inputs.working-directory)) }}
+
+      - name: Install pre-commit
+        run: pip install --quiet "pre-commit==4.7.0"
+
+      - name: Run pre-commit
+        working-directory: ${{ inputs.working-directory }}
+        run: pre-commit run --all-files --show-diff-on-failure

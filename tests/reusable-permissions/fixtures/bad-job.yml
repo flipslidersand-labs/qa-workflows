@@ -1,0 +1,9 @@
+name: x
+on:
+  workflow_call:
+jobs:
+  a:
+    permissions:
+      contents: read
+    runs-on: x
+    steps: []

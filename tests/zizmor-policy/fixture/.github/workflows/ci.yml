@@ -1,0 +1,17 @@
+name: fixture
+on: [pull_request]
+permissions: {}
+jobs:
+  ok-main:
+    uses: flipslidersand-labs/qa-workflows/.github/workflows/python-test.yml@main
+  ng-gitleaks-main:
+    uses: flipslidersand-labs/qa-workflows/.github/workflows/gitleaks.yml@main
+  ok-gitleaks-sha:
+    uses: flipslidersand-labs/qa-workflows/.github/workflows/gitleaks.yml@6025fa78d3f1c1d6f8a1e2b3c4d5e6f708192a3b
+  steps:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: someorg/third-party@v1
+      - uses: someorg/pinned@3d3c42e5aac5ba805825da76410c181273ba90b1

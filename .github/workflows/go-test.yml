@@ -19,6 +19,12 @@ on:
         description: テスト実行ディレクトリ
         type: string
         default: "."
+      artifact-suffix:
+        description: >-
+          coverage artifact 名の末尾に付ける識別子。同じ run で本 workflow を
+          2 回以上呼ぶとき、呼び出しごとに別の値を渡す（空なら付けない）
+        type: string
+        default: ""
       runner:
         description: >-
           実行 runner。未指定なら vars.GATE_RUNNER を使う
@@ -41,7 +47,7 @@ on:
         default: 30
     secrets:
       token:
-        description: GitHub token（必要な場合）
+        description: 未使用・非推奨（互換のため宣言だけ残す。PR コメントは github.token を使う）
         required: false
 
 jobs:
@@ -52,6 +58,13 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v7
+
+      # Go のビルド・モジュールキャッシュを job ごとの一時領域(RUNNER_TEMP)に分ける。
+      # 共有の ~/.cache/go-build と ~/go/pkg/mod だと、別 job が置いた成果物を後続 job が使いうる (#255)
+      - name: Isolate GOCACHE / GOMODCACHE per job
+        run: |
+          echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+          echo "GOMODCACHE=$RUNNER_TEMP/go-mod" >> "$GITHUB_ENV"
 
       - uses: actions/setup-go@v7
         with:
@@ -111,37 +124,17 @@ jobs:
         uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: go-coverage-${{ github.sha }}
+          name: go-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
           path: ${{ inputs.working-directory }}/coverage.out
           retention-days: 7
 
       - name: PR coverage comment
         if: ${{ always() && github.event_name == 'pull_request' }}
         continue-on-error: true
-        uses: actions/github-script@v9
-        env:
-          COVERAGE_PCT: ${{ steps.coverage.outputs.pct }}
-          COVERAGE_THRESHOLD: ${{ inputs.coverage-threshold }}
-          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        uses: flipslidersand-labs/qa-workflows/.github/actions/coverage-comment@main
         with:
-          script: |
-            const MARKER = '<!-- qa-workflows-coverage-comment -->';
-            const pct = process.env.COVERAGE_PCT;
-            const threshold = Number(process.env.COVERAGE_THRESHOLD);
-            let body;
-            if (pct === '') {
-              body = MARKER + '\n### 📊 Go coverage\ncoverage 計測に失敗しました（Check coverage threshold ステップ未到達）';
-            } else {
-              const status = Number(pct) >= threshold ? '✅' : '❌';
-              body = MARKER + '\n### 📊 Go coverage: **' + pct + '%** ' + status +
-                '\n\n閾値: ' + threshold + '% | working-directory: `' + process.env.WORKING_DIRECTORY + '`';
-            }
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
-            });
-            const existing = comments.find(c => c.body && c.body.includes(MARKER));
-            if (existing) {
-              await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body });
-            } else {
-              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body });
-            }
+          language: Go
+          pct: ${{ steps.coverage.outputs.pct }}
+          threshold: ${{ inputs.coverage-threshold }}
+          working-directory: ${{ inputs.working-directory }}
+          error: coverage 計測に失敗しました（Check coverage threshold ステップ未到達）

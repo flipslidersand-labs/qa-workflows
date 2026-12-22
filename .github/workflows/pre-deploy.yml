@@ -77,6 +77,18 @@ jobs:
     if: inputs.audit-type != 'none'
 
     steps:
+      - name: Validate audit-type
+        env:
+          AUDIT_TYPE: ${{ inputs.audit-type }}
+        run: |
+          case "$AUDIT_TYPE" in
+            trivy|pip-audit|npm-audit) ;;
+            *)
+              echo "::error::audit-type が不正です: '$AUDIT_TYPE' (trivy|pip-audit|npm-audit|none のいずれか)"
+              exit 1
+              ;;
+          esac
+
       - uses: actions/checkout@v7
 
       - name: Trivy scan (filesystem)
@@ -89,22 +101,79 @@ jobs:
           severity: HIGH,CRITICAL
           format: table
 
+      # pip のキャッシュを job ごとの一時領域(RUNNER_TEMP)に分ける。共有の ~/.cache/pip だと、
+      # 別 job が置いた wheel を後続 job が使いうる (#255)
+      - name: Isolate PIP_CACHE_DIR per job
+        if: inputs.audit-type == 'pip-audit'
+        run: echo "PIP_CACHE_DIR=$RUNNER_TEMP/pip-cache" >> "$GITHUB_ENV"
+
       - name: pip-audit
         if: inputs.audit-type == 'pip-audit'
         working-directory: ${{ inputs.audit-path }}
+        env:
+          FAIL_ON_VULN: ${{ inputs.fail-on-vuln }}
         run: |
-          pip install pip-audit --quiet
-          pip-audit \
-            --vulnerability-service pypi \
-            --format columns \
-            ${{ inputs.fail-on-vuln && '' || '--no-fail' }}
+          pip install "pip-audit==2.10.1" --quiet
+          args=(--vulnerability-service pypi --format columns)
+          # requirements.txt があればそれを、無ければ pyproject.toml のプロジェクト(project_path)を監査する。
+          # どちらも無ければ warning を出し、従来どおり実行環境を監査する
+          if [ -f requirements.txt ]; then
+            args+=(-r requirements.txt)
+          elif [ -f pyproject.toml ]; then
+            args+=(.)
+          else
+            echo "::warning::requirements.txt も pyproject.toml も無いため、pip-audit は実行環境のパッケージを監査します"
+          fi
+          if [ "$FAIL_ON_VULN" = "true" ]; then
+            pip-audit "${args[@]}"
+          else
+            # pip-audit は脆弱性検出でも内部エラー(通信失敗・依存解決失敗)でも終了コード 1 (pip_audit/_cli.py の
+            # sys.exit(1))、引数誤りは 2。終了コードだけでは区別できないため、脆弱性検出時にだけ書かれる
+            # --output ファイルの有無で見分け、検出のみ許容してそれ以外は失敗させる
+            out="$(mktemp)"
+            rc=0
+            pip-audit "${args[@]}" --output "$out" || rc=$?
+            if [ -s "$out" ]; then
+              cat "$out"
+            fi
+            if [ "$rc" -eq 0 ]; then
+              :
+            elif [ "$rc" -eq 1 ] && [ -s "$out" ]; then
+              echo "::warning::pip-audit が脆弱性を検出しました (fail-on-vuln=false のため続行)"
+            else
+              echo "::error::pip-audit が脆弱性検出以外の理由で失敗しました (終了コード $rc)"
+              exit "$rc"
+            fi
+          fi
 
       - name: npm audit
         if: inputs.audit-type == 'npm-audit'
         working-directory: ${{ inputs.audit-path }}
+        env:
+          FAIL_ON_VULN: ${{ inputs.fail-on-vuln }}
         run: |
-          npm audit --audit-level=high \
-            ${{ inputs.fail-on-vuln && '' || '|| true' }} # allow-true: fail-on-vuln=false の明示的な非ブロッキング指定
+          if [ "$FAIL_ON_VULN" = "true" ]; then
+            npm audit --audit-level=high
+          else
+            # npm audit は脆弱性検出でも ENOLOCK・通信失敗でも終了コード 1。--json の出力に
+            # metadata.vulnerabilities があり error が無いときだけ「脆弱性検出」とみなして許容し、
+            # それ以外(lockfile 無し・通信失敗・出力が JSON でない)は失敗させる
+            out="$(mktemp)"
+            rc=0
+            npm audit --audit-level=high --json > "$out" || rc=$?
+            cat "$out"
+            if [ "$rc" -eq 0 ]; then
+              :
+            elif [ "$rc" -eq 1 ] && node -e '
+              const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+              process.exit(!j.error && j.metadata && j.metadata.vulnerabilities ? 0 : 1);
+            ' "$out" 2> /dev/null; then
+              echo "::warning::npm audit が脆弱性を検出しました (fail-on-vuln=false のため続行)"
+            else
+              echo "::error::npm audit が脆弱性検出以外の理由で失敗しました (終了コード $rc)"
+              exit "$rc"
+            fi
+          fi
 
   # ─────────────────────────────────────────────
   # 3. DB migration dry-run

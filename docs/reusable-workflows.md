@@ -16,15 +16,20 @@ jobs:
 
 - **runner**: `runner` input は既定で空。空なら `vars.GATE_RUNNER` を reusable 側で参照する（既定値なし。未設定ならエラー。public はリポ変数が必須）。
   caller の `with:` で `vars` を参照すると workflow 解決に失敗するため、caller は `runner` を通常渡さない。
-- **permissions**: reusable 側は job-level permissions を持たない workflow が多い（caller の権限を上書きして
-  `startup_failure` になる事故の再発防止）。必要な permissions は README の各節を参照し、caller で明示する。
+- **permissions**: reusable 側は permissions を持たない（caller の権限を上書きして
+  `startup_failure` になる事故の再発防止）。lint.yml が `scripts/check-reusable-permissions.py` で機械的に検査し、
+  置くと落ちる（例外は行末 `# allow-permissions: 理由`）。必要な permissions は下の表を参照し、caller で明示する。
 - **timeout-minutes**: 全 reusable の job に `timeout-minutes: ${{ inputs.timeout-minutes }}` を設定済み（number、workflow ごとの既定値。
   暴走 job が共有 runner を長時間占有するのを防ぐ）。caller は通常渡さない。既定より長い job を持つ caller のみ `with: timeout-minutes: 60` のように上書きする。
   既定値: rust-test 45 / go-test・python-test・node-test・pre-deploy・e2e-playwright 30 / api-e2e 20 / gitleaks・trivy-scan・ai-review・dep-policy 15 / その他 10。
   reviewdog-go / python / rust も `timeout-minutes`（既定 15）を持つ。
 - **concurrency**: reusable 側では持たない（caller と group が衝突し得るため）。必要なら caller で
   `concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }` 等を宣言する。
-- **`token` secret**（go-test / python-test / rust-test / node-test）: 任意。GitHub token が別途必要な場合のみ渡す。
+- **`token` secret**（go-test / python-test / rust-test / node-test）: 未使用・非推奨（互換のため宣言だけ残す。渡しても使われない。削除すると渡している caller が `startup_failure` になり得る）。
+- **PR coverage comment**（go-test / python-test / rust-test）: composite action `flipslidersand-labs/qa-workflows/.github/actions/coverage-comment@main` が `github.token` で投稿する。
+  caller の job に `pull-requests: write` が要る（無いと 403 で step が失敗する。step は `continue-on-error: true` のため job は落ちず、コメントだけ付かない）。
+  - **action の変更の検証範囲**: reusable の `uses:` は式を使えず参照先を PR 側に切り替えられないため、action の変更は lint の `tests/coverage-comment/run.sh` が PR 側のファイル（`lib.js` と `action.yml` の `script:`）を、スタブの `github` / `context` で実行して検証する（本文生成・marker 検索・update/create・input→env の配線）。
+  - **残る盲点**: caller からの実呼び出し（`@main` 経由の action、`github.token` の権限、実 API）は main マージ後に初めて動く。新規 action を足す PR は、同じ PR で参照すると準備段階で落ちるため、action を先にマージする。
 - **コマンドを渡す input の取り扱い**: `pre-install` / `install-command`（python-test・rust-test・node-test）と `migration-command`（pre-deploy）は
   値をそのまま `run:` として実行する仕様。**caller のリテラルに限る**。信頼できない値（`github.head_ref`・PR タイトル・他 job の output など）を渡さない（スクリプトインジェクションになる）。
   それ以外の値系 input（`install-extras`・`coverage-threshold`・`compose-file`・`working-directory` など）は reusable 側で `env:` 経由にしてあり、シェル／github-script に直展開しない。
@@ -36,10 +41,11 @@ jobs:
 
 | input | 既定 | 説明 |
 |---|---|---|
-| `go-version` | `1.23` | Go バージョン |
+| `go-version` | `""` | Go バージョン。空なら `working-directory` の `go.mod` から読む |
 | `coverage-threshold` | `60` | 最低カバレッジ（%）。vet/build/test 全パッケージ総計で gate |
 | `test-flags` | `-race -timeout 60s` | go test フラグ。空白区切りで分割される。引用符は解釈されない |
 | `working-directory` | `.` | 実行ディレクトリ |
+| `artifact-suffix` | `""` | coverage artifact 名（`go-coverage-<sha>`）の末尾に `-<値>` を付ける。同じ run で 2 回呼ぶときは別の値を渡す。artifact 名に使えない文字（`/` など）は不可 |
 | `runner` | `""` | 共通事項を参照 |
 | `run-vet` | `true` | `go vet ./...` |
 | `run-build` | `true` | `go build ./...` |
@@ -49,21 +55,26 @@ jobs:
 ### python-test
 
 clean な `pip install -e ".[dev]"` の後に ruff（`check` と `format --check`）と pytest を実行する。
-**pytest-cov を dev extras に宣言必須**。ruff の版は `ruff-version` 入力 > caller の `.pre-commit-config.yaml` の ruff-pre-commit `rev`（先頭の `v` を除く）> 最新、の優先順で決まる。pre-commit と CI の版の正本は `rev` の1箇所。
+**pytest-cov を dev extras に宣言必須**。ruff の版は `ruff-version` 入力 > caller の `.pre-commit-config.yaml` の ruff-pre-commit `rev`（先頭の `v` を除く）> 固定の既定版(`0.17.8`)、の優先順で決まる。pre-commit と CI の版の正本は `rev` の1箇所。
 
 | input | 既定 | 説明 |
 |---|---|---|
 | `python-version` | `3.12` | Python バージョン |
 | `coverage-threshold` | `60` | 最低カバレッジ（%）。`--cov=.` の実測で決める |
 | `working-directory` | `.` | 実行ディレクトリ |
+| `artifact-suffix` | `""` | coverage artifact 名（`python-coverage-<sha>`）の末尾に `-<値>` を付ける。同じ run で 2 回呼ぶときは別の値を渡す。artifact 名に使えない文字（`/` など）は不可 |
 | `test-path` | `tests/` | pytest 対象パス。空白区切りで分割される。引用符は解釈されない |
 | `install-extras` | `dev` | pip extras |
 | `install-command` | `""` | 依存インストールを置換（例: pyproject 無しで `requirements.txt` を使う場合） |
 | `pre-install` | `""` | pip install 前に実行するコマンド（例: torch CPU index の先入れ） |
-| `pytest-args` | `""` | pytest への追加引数（例: `-k "not gpu"`）。**据え置き**: 現状は shell が引用符を解釈する（引用符入りの caller があるため #83） |
+| `pytest-args` | `""` | pytest への追加引数（例: `-k "not gpu"`）。env 経由で shlex 分割する（引用符は解釈される。glob・`$` 展開・コマンド置換はされない #83） |
 | `run-tests` | `true` | false で lint / format のみ実行 |
 | `run-lint` | `true` | ruff を実行するか |
-| `ruff-version` | `""` | 明示指定が最優先。空なら `.pre-commit-config.yaml`（リポ直下）の ruff-pre-commit rev、無ければ最新 |
+| `ruff-version` | `""` | 明示指定が最優先。空なら `.pre-commit-config.yaml`（リポ直下）の ruff-pre-commit rev、無ければ固定の既定版 `0.17.8` |
+| `type-check` | `""` | 型検査ツール。空なら実行しない。`pyright` / `mypy` 以外はエラー。Lint の後・pytest の前に同じ job で実行する |
+| `type-check-paths` | `""` | 対象パス（空白区切り）。空なら `[tool.pyright]` / `[tool.mypy]` の設定に任せる |
+| `type-check-version` | `""` | 固定版。空なら依存に入っている版（log に出る）。指定すると `pip install "<tool>==<版>"`。未導入だと失敗 |
+| `type-check-mode` | `block` | `block`=型エラーで失敗。`warn`=型エラー（終了コード1）だけ警告＋summary にして緑。設定ミス・クラッシュ・未導入は warn でも失敗 |
 | `runner` | `""` | 共通事項を参照 |
 
 torch(GPU) / JVM(Spark) など重いランタイム依存を pytest 前に要するリポは、標準の固定ステップに載らないため対象外。
@@ -80,6 +91,7 @@ fmt + clippy + test（`run-coverage` で cargo-llvm-cov による coverage gate�
 | `clippy-args` | `--workspace --all-targets` | cargo clippy のスコープ。空白区切りで分割される。引用符は解釈されない |
 | `clippy-deny` | `warnings` | clippy で `-D` する lint。空白区切りで分割される。引用符は解釈されない |
 | `working-directory` | `.` | 実行ディレクトリ |
+| `artifact-suffix` | `""` | coverage artifact 名（`rust-coverage-<sha>`）の末尾に `-<値>` を付ける。同じ run で 2 回呼ぶときは別の値を渡す。artifact 名に使えない文字（`/` など）は不可 |
 | `runner` | `""` | 共通事項を参照 |
 | `system-deps` | `""` | 事前に `apt-get install` するパッケージ（空でスキップ）。空白区切りで分割される。引用符は解釈されない |
 | `rust-targets` | `""` | 追加で入れる rustup target |
@@ -90,7 +102,7 @@ fmt + clippy + test（`run-coverage` で cargo-llvm-cov による coverage gate�
 | `run-coverage` | `true` | `cargo-llvm-cov` で計測・gate（false なら `cargo test` のみ） |
 
 eBPF / Wasm component 等の特殊ビルドは `test-args` で対象から外し、専用 job で別途担保する。
-self-hosted（linux-general）では `~/.cargo/bin` の権限エラーを避けるため `runner: ubuntu-latest` を指定する場合がある。
+`CARGO_HOME` と `RUSTUP_HOME` は job ごとの `RUNNER_TEMP` に分けるため、self-hosted でも `~/.cargo/bin` の権限エラーは起きない。`runner: ubuntu-latest` に逃がす必要は無い。
 
 ### node-test
 
@@ -126,17 +138,66 @@ PR の diff を Vertex AI（Workload Identity Federation 認証）でレビュ�
 | `fail-on-high` | `false` | HIGH 指摘で失敗にするか |
 | `ignore-paths` | `*.lock,*.sum,*.pb.go,*_generated.go` | 除外パターン |
 
-スキップ: コミットメッセージに `# ai-review: ignore` を含める。
+WIF 未設定なら review・投稿を skip し、job は緑のまま notice を出す。Vertex AI の API 失敗や、JSON 配列として読めない応答（```json 囲みは剥がして読む）は `::error::` で job を失敗させ、「指摘なし」とは投稿しない。
+`github.base_ref` が空のイベント（push・schedule 等）では差分を取れないため、`::warning::` で skip の理由を出してレビューしない（`git diff` 自体の失敗は job を失敗させる）。
+`fail-on-high` は助言用のゲートで、diff 内の指示や `max-diff-lines` を超えた位置への配置ですり抜けられる（仕組み上残る）。
 
 ### reviewdog-go / reviewdog-python / reviewdog-rust
 
 | workflow | input（既定） |
 |---|---|
 | `reviewdog-go` | `working-directory`(`.`) / `go-version`(`1.23`) / `fail-on-error`(`false`) / `runner`(`""`) / `timeout-minutes`(`15`) |
-| `reviewdog-python` | `working-directory`(`.`) / `fail-on-error`(`false`) / `runner`(`""`) / `timeout-minutes`(`15`) |
+| `reviewdog-python` | `working-directory`(`.`) / `fail-on-error`(`false`) / `strict-ruff`(`false`) / `runner`(`""`) / `timeout-minutes`(`15`) |
 | `reviewdog-rust` | `working-directory`(`.`) / `rust-version`(`stable`) / `clippy-args`(`--workspace --all-targets`) / `fail-on-error`(`false`) / `runner`(`""`) / `timeout-minutes`(`15`) |
 
 `go-test` / `reviewdog-go` の `setup-go` cache は github-hosted のみ有効（self-hosted では無効、#88）。
+
+キャッシュ・toolchain の置き場は job ごとの `RUNNER_TEMP` 配下に分ける（#255）。共有のホームに置くと、別 job の build.rs・proc-macro・フックなどが差し替えた実行物を後続 job が使いうるため。速度のために共有を残すものは無い。
+
+| workflow | 分離する環境変数 |
+|---|---|
+| `reviewdog-rust` / `rust-test` | `CARGO_HOME` / `RUSTUP_HOME`（rustup も RUNNER_TEMP に入れる） |
+| `go-test` / `reviewdog-go` | `GOCACHE` / `GOMODCACHE` |
+| `pre-commit` | `PRE_COMMIT_HOME` / `PIP_CACHE_DIR` |
+| `python-test` | `PIP_CACHE_DIR` |
+
+self-hosted では毎 job で再取得するため初回は遅くなる。github-hosted の cache の key・input は変えていない。
+
+### pre-commit
+
+caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff-on-failure` で全ファイルに実行する（言語共通）。フックの版は caller の `.pre-commit-config.yaml` が正本。pre-commit 本体の版は workflow 内で `==` 固定。reusable 側は permissions を持たない。caller は `contents: read` を宣言する。job id は `pre-commit`（推奨 caller job id も `pre-commit`）。
+
+| input | 既定 | 説明 |
+|---|---|---|
+| `working-directory` | `.` | `.pre-commit-config.yaml` のあるディレクトリ |
+| `python-version` | `3.12` | pre-commit を動かす Python |
+| `runner` | `""` | 通常渡さない（空なら `vars.GATE_RUNNER`） |
+| `timeout-minutes` | `15` | job の最大実行時間 |
+
+`PRE_COMMIT_HOME`（`RUNNER_TEMP/pre-commit`）の GitHub cache は github-hosted のみ有効（self-hosted は NFS 共有で競合し冗長なため無効。`python-test` の pip cache と同じ扱い）。
+
+#### pre-commit と言語別 lint の役割分担・移行（#94）
+
+**役割分担**（Python の ruff の例）:
+
+| job | 役割 | 合否への関与 | ruff の版の決まり方 |
+|---|---|---|---|
+| `pre-commit` | Lint の正本。全ファイルを `.pre-commit-config.yaml` のフックで検査する | 決める（必須チェックにする） | caller の `rev`（`pre-commit` が直接使う） |
+| `python-test` の `run-lint` | 移行期間は残す。移行後に caller が `run-lint: false` にできる（下記）。pytest・型検査は残る | 移行期間は決める。移行後は `pre-commit` に任せる | `ruff-version` 入力 > caller の `rev` > 既定版 `0.17.8` |
+| `reviewdog-python` | PR の差分へのインラインコメント用 | 決めない（`fail-on-error` の既定は `false`） | caller の `rev` > 既定版 `0.17.8`（#168）。入力は無い |
+
+`reviewdog-python` は caller の `.pre-commit-config.yaml`（リポ直下。`working-directory` 入力ではなく `GITHUB_WORKSPACE` 直下を見る。`python-test` と同じ）の ruff-pre-commit `rev` を読んで ruff を入れる。ファイルが無い・ruff-pre-commit が無い・`rev` が無いときは既定版 `0.17.8`。抜き出しロジックは `python-test` と同じで、`bash tests/ruff-rev/run.sh` が両 workflow を検証する。
+
+**移行手順**（caller が `pre-commit` を導入し、`python-test` の ruff を外すまで）:
+
+1. caller に `.pre-commit-config.yaml` を置き、ruff-pre-commit の hook（`ruff` と `ruff-format`）を入れる。`rev` が ruff の版の正本になる。
+2. caller の CI に `pre-commit` job（この reusable）を足す。この間、`python-test` の ruff と `reviewdog-python` は止めず、二重実行を許容する。
+3. `pre-commit` を必須チェックにし、通る状態で 1 回以上マージする。これが二重実行の期限。
+4. `pre-commit` の ruff hook と `python-test` の ruff の結果が食い違わないことを確認する（版は同じ `rev` から決まるので、食い違うなら設定の差。`pyproject.toml` の ruff 設定と hook の `args` を見比べる）。
+5. caller の `python-test` 呼び出しに `run-lint: false` を渡す。`run-tests`（pytest）と `type-check` は変わらず動く。`ruff-version` を渡していたなら不要になるので外す。
+6. `reviewdog-python` は、差分コメントが要る間は残す。不要なら caller の job を外す（外しても合否は変わらない）。
+
+戻し方: 手順 5 の `run-lint: false` を消せば `python-test` の ruff が戻る。`pre-commit` job が不要になったら必須チェックから外してから job を消す。
 
 ### gitleaks
 
@@ -144,6 +205,7 @@ PR の diff を Vertex AI（Workload Identity Federation 認証）でレビュ�
 |---|---|---|
 | `gitleaks-version` | `8.30.1` | gitleaks CLI のバージョン |
 | `fail-on-detect` | `true` | 検出時に失敗にするか |
+| `scan-mode` | `dir` | 走査の範囲。`dir`=作業ツリーのみ(従来どおり) / `git`=履歴(PR は base..head、push は before..after。新規ブランチ等で範囲が取れなければ全履歴)。`git` は履歴の途中で消えた秘密も検出する(`fetch-depth: 0` で所要時間が増える)。`dir`/`git` 以外は失敗 |
 
 ### no-ai-artifacts
 
@@ -165,6 +227,16 @@ PR の diff を Vertex AI（Workload Identity Federation 認証）でレビュ�
 
 SARIF を Security タブに上げるには caller で `security-events: write` を宣言する。
 
+### dep-policy
+
+| input | 既定 | 説明 |
+|---|---|---|
+| `fail-on-drift` | `false` | drift を検知したら失敗にするか(既定は警告のみ) |
+| `policy-ref` | `main` | `scripts/dep-policy-check.py` と `dependency-policy/` を取る qa-workflows の ref。再現性が要るなら commit SHA |
+
+caller のリポ直下に `dep-policy.yaml`(例: `dependency_profile: node-t2@1`)が要る。無ければ notice を出して skip する。
+プロファイルは `dependency-policy/profiles/`(`node-t2.yaml`・`python-t2.yaml`)、形式は `dependency-policy/schema.yaml`。
+
 ## デプロイ系
 
 ### pre-deploy
@@ -185,7 +257,8 @@ Docker build + 脆弱性スキャン + migration dry-run。
 ### smoke-test
 
 デプロイ後のヘルスチェック。失敗時は output `rollback=true` でロールバックをトリガーできる。
-output: `rollback`（true/false）、`status-code`。単体検証用に `workflow_dispatch` でも起動できる。
+`rollback` は health 失敗・extra-checks 失敗に加え、cancelled と「extra-checks 指定時に extra が実行されなかった場合」も true になる。
+output: `rollback`（true/false）、`status-code`。
 
 | input | 既定 | 説明 |
 |---|---|---|
@@ -204,7 +277,7 @@ output: `rollback`（true/false）、`status-code`。単体検証用に `workflo
 |---|---|---|
 | `app-dir` | `.` | アプリのディレクトリ |
 | `base-url` | `http://app:5173` | テスト対象 URL |
-| `node-version` | `20` | Node バージョン |
+| `node-version` | `20` | 未使用・非推奨（Docker で動くため参照しない。互換のため入力だけ残す） |
 
 secret: `APP_ENV`（任意）。
 
@@ -225,13 +298,39 @@ secret: `QA_PLATFORM_TOKEN`（**必須**）。
 
 ### dependabot-auto-merge / dependabot-auto-merge-minor
 
-triage（patch は即マージ、minor は待機ラベル、major・security は手動）と、待機ラベル付き minor の 24h 後昇格（cron）。
+triage（ラベルを付けるだけ。patch は `patch-pending`、minor は `minor-pending`、major・security は手動）と、
+待機ラベル付き PR の昇格（cron）。マージは昇格側（`dependabot-auto-merge-minor`）が担い、
+待機は patch 0h・minor 24h、条件は全チェック成功かつ MERGEABLE で、`--squash` で直接マージする。
+triage だけを入れた caller では何もマージされないので、両方を入れる。
 caller は `contents: write` と `pull-requests: write` を宣言する。詳細は README。
 
 | workflow | input | secret |
 |---|---|---|
 | `dependabot-auto-merge` | `runner`(`""`) | `alert-token`（任意。**未指定だと security 更新も自動処理される**。Dependabot secrets に登録） |
-| `dependabot-auto-merge-minor` | `runner`(`""`) | なし |
+| `dependabot-auto-merge-minor` | `runner`(`""`)、`dry-run`(`false`。`true` ならマージ・ラベル変更をせず各 PR の判定だけをログに出す。導入前の確認用) | なし |
+
+### pre-commit フックの版の周期更新(reusable なし)
+
+`.pre-commit-config.yaml` の `rev:` の更新は、reusable を作らず caller 側の Dependabot に任せる(#167)。
+Dependabot は version updates の ecosystem として `pre-commit` を持つ(github.com。GHES は 3.21 以降)。
+`pre-commit autoupdate` を回す workflow が要らない。また `GITHUB_TOKEN` で作った PR は CI が承認待ち(github.com)か起動しない(GHES)が、Dependabot の PR は workflow を起動できる(github.com。GHES は Dependabot 用に Actions の有効化が要る)。caller の CI が secrets を使うなら、Dependabot secrets にも登録する。
+
+caller の `.github/dependabot.yml` に足す例:
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: pre-commit
+    directory: /            # .pre-commit-config.yaml のあるディレクトリ
+    schedule:
+      interval: weekly
+```
+
+- `rev:` が tag の場合は新しい tag に更新する。commit SHA の場合、行末に `# frozen: <版>` コメントがあれば新しい tag の SHA に更新し、コメントも書き換える(`# frozen: v1` のような prefix なら v1.x の最新)。コメントが無ければ既定ブランチの HEAD の SHA に更新する。
+- `repo: local` と `repo: meta` のフックは更新の対象外(dependabot-core の file_parser.rb が除外する)。
+- security updates(脆弱性アラートからの更新)は pre-commit では使えない。version updates だけ。
+
+出典(2026-12-15 取得): [GitHub docs の対応表(ソース)](https://github.com/github/docs/blob/main/data/reusables/dependabot/supported-package-managers.md)、[changelog 2026-03-10](https://github.blog/changelog/2026-03-10-dependabot-now-supports-pre-commit-hooks/)、Dependabot の PR と workflow は [dependabot-updates-prs-and-actions.md](https://github.com/github/docs/blob/main/data/reusables/dependabot/dependabot-updates-prs-and-actions.md)、`repo: local`/`meta` の除外は [dependabot-core の file_parser.rb](https://github.com/dependabot/dependabot-core/blob/main/pre_commit/lib/dependabot/pre_commit/file_parser.rb)。
 
 ### size-label
 
@@ -258,9 +357,34 @@ PR タイトルを Conventional Commits 形式 (`<type>(<scope>)?(!)?: <subject>
 
 | input | 既定 | 説明 |
 |---|---|---|
-| `types` | `feat fix docs style refactor perf test chore ci build revert` | 許可 type（スペース区切り。dev-platform の `.commitlintrc.js` と同じ + `revert`） |
+| `types` | `feat fix docs style refactor perf test chore ci build revert` | 許可 type（スペース区切り。Conventional Commits の type + `revert`） |
 
 caller は `contents: read` を宣言し、`pull_request` の types に `edited` を含める。job 名は `pr-title-check`（check 名: `<caller job 名> / pr-title-check`）。
+
+### Dependabot が追わない固定版
+
+`.github/dependabot.yml` の ecosystem は `github-actions` のみで、workflow 内の env・input 既定値で版固定した道具は更新 PR が来ない。四半期ごとに最新版を確認する。次の確認日: **2027-03-16**。自動更新の仕組みは、件数が増えてから検討する。
+
+版を足したらこの表も直す(手で管理している)。
+
+| 道具 | ファイル | 現在の版 | 確認方法 |
+|---|---|---|---|
+| actionlint | `.github/workflows/lint.yml`(`ACTIONLINT_VERSION`) | 1.7.12 | https://github.com/rhysd/actionlint/releases |
+| zizmor | `.github/workflows/lint.yml`(`ZIZMOR_VERSION`) | 1.31.1 | https://pypi.org/project/zizmor/ |
+| jq | `.github/workflows/lint.yml`(`JQ_VERSION`) | 1.7.1 | https://github.com/jqlang/jq/releases |
+| gitleaks | `.github/workflows/gitleaks.yml`(`gitleaks-version` 入力の既定値) | 8.30.1 | https://github.com/gitleaks/gitleaks/releases |
+| ruff(reviewdog-python の fallback) | `.github/workflows/reviewdog-python.yml`(`RUFF_SPEC`。rev が無いときだけ使う) | 0.17.8 | https://pypi.org/project/ruff/ |
+| reviewdog(reviewdog-python) | `.github/workflows/reviewdog-python.yml`(reviewdog/action-setup の `reviewdog_version`) | v0.21.3 | https://github.com/reviewdog/reviewdog/releases |
+| ruff(python-test の fallback) | `.github/workflows/python-test.yml`(`RUFF_SPEC`。入力も rev も無いときだけ使う) | 0.17.8 | 同上。reviewdog-python の fallback と同じ版に揃える(`bash tests/ruff-rev/run.sh` が一致を検査する) |
+| pytest | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 9.2.0 | https://pypi.org/project/pytest/ |
+| pytest-cov | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 7.1.0 | https://pypi.org/project/pytest-cov/ |
+| pyright(lint.yml 自身のテスト用) | `.github/workflows/lint.yml`(`PYRIGHT_VERSION`) | 1.1.414 | https://pypi.org/project/pyright/ |
+| pre-commit | `.github/workflows/pre-commit.yml`(Install pre-commit の `pre-commit==`。lint.yml は同じ版をここから読む) | 4.7.0 | https://pypi.org/project/pre-commit/ |
+| pip-audit | `.github/workflows/pre-deploy.yml`(`pip-audit==`) | 2.10.1 | https://pypi.org/project/pip-audit/ |
+| pyyaml(dep-policy) | `.github/workflows/dep-policy.yml`(`pyyaml==`) | 6.0.5 | https://pypi.org/project/PyYAML/ |
+| pyyaml(lint.yml) | `.github/workflows/lint.yml`(`pyyaml==`。2 か所) | 6.0.5 | 同上。dep-policy と同じ版に揃える |
+
+lint.yml の pyright は、このリポ自身のテストのために固定したもので、caller には影響しない。caller の型検査では、pyright・mypy は reusable の入力(`type-check-version`)、ruff は入力 `ruff-version` や caller の rev で caller が版を渡す。上の ruff は、それらが無いときの既定版だけを指す。
 
 ## caller 早見表
 
@@ -273,12 +397,12 @@ caller は `contents: read` を宣言し、`pull_request` の types に `edited`
 | `python-test` | `pull-requests: write`（同上） | 必須 input なし。`coverage-threshold` / `working-directory` | `test-python` | 同上 |
 | `rust-test` | `pull-requests: write`（同上） | 必須 input なし。`coverage-threshold` / `test-args` | `test-rust` | 同上 |
 | `node-test` | なし | 必須 input なし。`package-manager` / `test-script` | `test-node` | PR コメント投稿なし（実装に `github-script` 無し） |
-| `ai-review` | `pull-requests: write` と `id-token: write` | 必須 input なし。リポ変数 `WIF_PROVIDER` 等 | `ai-review` | reusable 側の job に同じ permissions を宣言済み。`WIF_PROVIDER` 未設定なら認証 skip |
-| `reviewdog-go` / `-python` / `-rust` | 要確認（`github-pr-review` reporter でインラインコメントを付けるため `pull-requests: write` が必要と推測。実装に permissions 記載なし） | 必須 input なし。`fail-on-error` | `reviewdog-go` / `reviewdog-python` / `reviewdog-rust` | 言語がジョブ名に入っているため規約どおり |
+| `ai-review` | `pull-requests: write` と `id-token: write` | 必須 input なし。リポ変数 `WIF_PROVIDER` 等 | `ai-review` | reusable 側は permissions を持たない（`ai-review.yml` 冒頭コメント。#10 / #8）ため、caller が必ず宣言する。`WIF_PROVIDER` 未設定なら認証 skip |
+| `reviewdog-go` / `-python` / `-rust` | `pull-requests: write` と `contents: read`（3 本とも `reporter: github-pr-review` + `GITHUB_TOKEN` でインラインコメントを付ける。reusable に permissions 記載なし。実 caller の forge-dev は `contents: read` / `pull-requests: write` / `checks: write` を宣言して動作。`checks: write` が必須かは未検証） | 必須 input なし。`fail-on-error` | `reviewdog-go` / `reviewdog-python` / `reviewdog-rust` | 言語がジョブ名に入っているため規約どおり |
 | `gitleaks` | `contents: read`（冒頭コメントで明記） | 必須 input なし | `gitleaks` | 必須 check に使われる（ADR-006） |
 | `no-ai-artifacts` | `contents: read`（冒頭コメントで明記） | 必須 input なし。`forbidden-pattern` | `no-ai-artifacts` | |
 | `trivy-scan` | 追加なし。SARIF を Code Scanning に上げる場合のみ `security-events: write` | 必須 input なし。`scan-image` + `image-ref` | `trivy` | SARIF 手順は未宣言でも soft-fail（冒頭コメント） |
-| `dep-policy` | 要確認（実装に permissions 記載なし。checkout のみのため `contents: read` で足りると推測） | 必須 input なし。`fail-on-drift` / `policy-ref` | `dep-policy` | caller 直下に `dep-policy.yaml` が無ければ skip |
+| `dep-policy` | `contents: read`（実装は checkout 2 回・pyyaml の pip install・同梱スクリプトの実行のみで、GitHub API 呼び出しなし。読んだ範囲での判断で、権限不足を再現して確かめてはいない） | 必須 input なし。`fail-on-drift` / `policy-ref` | `dep-policy` | caller 直下に `dep-policy.yaml` が無ければ skip |
 | `pre-deploy` | 要確認（permissions 記載なし。checkout のみ） | 必須 input なし。`audit-type` / `migration-command` | `pre-deploy` | 内部 job は `build` / `dependency-audit` / `migration-dry-run` |
 | `smoke-test` | 要確認（permissions 記載なし） | `service-url`（**必須**） | `smoke-test` | output `rollback` / `status-code` |
 | `e2e-playwright` | 要確認（permissions 記載なし） | 必須 input なし。`app-dir` / `base-url` | `e2e-playwright` | secret `APP_ENV`（任意） |
@@ -303,55 +427,33 @@ required check 名は `<caller job id> / <reusable 内部 job id>` になる（�
 
 ## バージョン固定と参照方法
 
-caller が reusable をどの ref で参照するかの方針（#85。repo-compass ADR-011 で「ref 運用は未決」とされた論点の qa-workflows 側の案）。
-**この節は方針の記述のみ**で、タグ・リリースの作成と caller の移行は含まない。
+caller が reusable をどの ref で参照するかの方針（#85）。org の設計判断 ADR-035（2026-12-06、Draft）に従う。決定の要点と、#85 の移動タグ案を採らなかった理由は #85 のコメントに記録した。
+**この節は方針の記述のみ**で、caller の移行は含まない。
 
-### 現状
+### 方針（ADR-035）
 
-- タグ・リリースは **0 件**（`gh api repos/flipslidersand-labs/qa-workflows/tags` と `/releases`、2026-11-03 確認）。
-- そのため現時点で実用的な参照は `@main` か SHA のみ。`@main` は非推奨だが、タグができるまでは唯一の移動しない代替が SHA で、
-  更新が自動で届くのは `@main` だけ。caller は当面 `@main` のままでよく、タグ作成後に下記の推奨へ移行する。
-- 既存 caller には SHA 固定のものがあり、main から遅れたまま修正が届かない例がある（#85）。
-
-### 推奨参照（タグ作成後）
-
-| 用途 | 参照 | 備考 |
+| 対象 | 参照 | 備考 |
 |------|------|------|
-| 通常 | `@v1`（移動 major タグ） | `v1` 内は後方互換の変更のみ。修正が自動で届く |
-| 再現性重視 | `@<40 桁 SHA> # v1.2.3` | SHA の後ろに厳密タグをコメントで付ける。Dependabot がコメントのタグを手掛かりに更新できる |
-| 非推奨 | `@main` | 入力名・job id・既定値の変更を即時に受ける。段階展開できない |
+| gitleaks reusable | `@<40 桁 SHA>` で固定 | セキュリティ用途のため、意図しない変更を受けないようにする |
+| それ以外の reusable | `@main` | 修正が自動で届く |
+
+- タグを付ける場合は厳密タグ `vX.Y.Z` とする。**移動タグ（`v1` など）は作らない**。
+- qa-workflows の reusable には、本 ADR ではタグを付けない。
 
 ### 破壊的変更の定義
 
-次のいずれかは破壊的変更で、**新 major（`v2`）** で出す。`v1` には入れない。
+`@main` の caller は変更を即時に受けるため、次のいずれかを変えるときは影響する caller を確認してから main に入れる。
 
 - input / secret の名前の変更・削除（必須 input の追加を含む）
 - job id の変更（required check 名 `呼び出しジョブ名 / 内側ジョブ名` が変わる）
 - required check 名の変更
 - 既定値の意味の変更（値の変更で caller の挙動が変わるもの）
 
-input の追加（任意・既定値は従来動作）、バグ修正、内部実装の変更は互換変更として `v1.x.y` で出す。
-
-### リリース手順（草案・未実施）
-
-1. main が緑で、上記の破壊的変更を含まないことを確認する。
-2. 厳密タグ `v1.x.y` を main の対象コミットに打つ（例: `git tag -a v1.0.0 <sha> -m "v1.0.0"` → `git push origin v1.0.0`）。厳密タグは動かさない。
-3. 移動タグ `v1` を同じコミットへ付け替える（`git tag -fa v1 <sha> -m "v1"` → `git push --force origin v1`）。**force 更新になる**。
-4. caller の 1 件で `@v1` が解決し実行されることを確認する。
-
-**先に確認すること**: org / リポのタグ保護（tag ruleset）が移動タグの更新を拒否しないか、逆に `v1.x.y` が書き換えられないよう保護するか。
-実施の可否・タイミングは別判断とし、この草案の記載をもって実施を意味しない。
-
 ### SHA 固定時の注意
 
 - squash 前の feature ブランチの SHA を pin しない。squash merge 後にブランチを消すと、その SHA は到達不能になりうる（#77 の audit が検出）。
-  pin するのは main に入ったコミット、または厳密タグが指すコミットにする。
-- SHA 固定は更新が自動で届かない。`# v1.2.3` コメントを付け、Dependabot の更新対象にする。
-
-## 呼び出せない workflow
-
-`eval-regression.yml` は `workflow_call` を持たず、`pull_request`（`eval/**` の変更）で直接動く。
-eval 資産は qa-platform（private・archived）側にあるため、このリポでは事実上発火しない。
+  pin するのは main に入ったコミットにする。
+- SHA 固定は更新が自動で届かない。gitleaks reusable を変えたときは、caller の SHA を手で更新する（自動で追従する仕組みは未整備）。
 
 ## 導入手順
 

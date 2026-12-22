@@ -19,7 +19,8 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 echo "gh $*" >> "$GH_LOG"
 case "$1 $2" in
-  "pr list")  if [[ " $* " == *"dependabot/${LIST_KIND}-pending"* ]]; then echo 7; fi ;;
+  "pr list")  [ "${LIST_FAIL:-0}" = 1 ] && exit 1
+              if [[ " $* " == *"dependabot/${LIST_KIND}-pending"* ]]; then echo 7; fi ;;
   "pr view")  prog=""; while [ $# -gt 0 ]; do [ "$1" = "--jq" ] && prog="$2"; shift; done
               jq -r "$prog" <<<"$SCEN_JSON" ;;
   "pr merge") [ "${MERGE_FAIL:-0}" = 1 ] && exit 1 || exit 0 ;;
@@ -32,9 +33,12 @@ fail=0
 scenario() {
   local name="$1" kind="$2" json="$3" must="$4" mustnot="$5" mf="${6:-0}"
   : > "$tmp/log"
+  local rc=0
   PATH="$tmp/bin:$PATH" GH_LOG="$tmp/log" LIST_KIND="$kind" SCEN_JSON="$json" MERGE_FAIL="$mf" \
-    GITHUB_REPOSITORY=o/r GH_TOKEN=x DRY_RUN=false bash "$tmp/step.sh" >/dev/null 2>&1 || true
+    GITHUB_REPOSITORY=o/r GH_TOKEN=x DRY_RUN=false bash "$tmp/step.sh" >/dev/null 2>&1 || rc=$?
   local ok=1
+  # どのシナリオも step 自体は成功(終了コード 0)で終わる。クラッシュを「マージしない」と取り違えない
+  [ "$rc" -eq 0 ] || { ok=0; printf 'step の終了コード %s(期待 0)\n' "$rc"; }
   grep -qE "$must" "$tmp/log" || ok=0
   if [ -n "$mustnot" ] && grep -qE "$mustnot" "$tmp/log"; then ok=0; fi
   if [ "$ok" = 1 ]; then printf 'ok   %s\n' "$name"; else printf 'FAIL %s\n--- log\n%s\n---\n' "$name" "$(cat "$tmp/log")"; fail=1; fi
@@ -44,7 +48,8 @@ old='"createdAt":"2020-01-01T00:00:00Z"'
 ok='{"status":"COMPLETED","conclusion":"SUCCESS"}'
 ng='{"status":"COMPLETED","conclusion":"FAILURE"}'
 run='{"status":"IN_PROGRESS","conclusion":null}'
-j() { echo "{$old,\"labels\":$2,\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"${3:-CLEAN}\",\"statusCheckRollup\":$1}"; }
+dep='[{"authors":[{"login":"dependabot[bot]"}]}]'
+j() { echo "{$old,\"labels\":$2,\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"${3:-CLEAN}\",\"author\":{\"login\":\"${4:-app/dependabot}\"},\"headRefOid\":\"abc123\",\"commits\":${5:-$dep},\"statusCheckRollup\":$1}"; }
 
 scenario "緑 patch → squash マージ(--auto なし) + promoted ラベル" patch "$(j "[$ok]" '[]')" \
   'pr merge 7 --repo o/r --squash' 'pr merge .*--auto'
@@ -73,6 +78,33 @@ scenario "BEHIND 解消(実行中に戻った) → behind を外す" patch "$(j 
   'remove-label dependabot/behind' 'pr merge'
 scenario "赤 + BEHIND → ci-red のみ(behind は付けない)" patch "$(j "[$ng]" '[]' BEHIND)" \
   'add-label dependabot/ci-red' 'add-label dependabot/behind|pr merge'
+
+scenario "判定時の headRefOid を --match-head-commit に渡す" patch "$(j "[$ok]" '[]')" \
+  'pr merge 7 --repo o/r --squash --match-head-commit abc123' ''
+scenario "dependabot 以外の作成者 → マージしない" patch "$(j "[$ok]" '[]' CLEAN someone)" \
+  'pr view 7' 'pr merge|pr edit'
+scenario "人の commit が混ざる → マージしない" patch \
+  "$(j "[$ok]" '[]' CLEAN app/dependabot '[{"authors":[{"login":"dependabot[bot]"}]},{"authors":[{"login":"someone"}]}]')" \
+  'pr view 7' 'pr merge|pr edit'
+scenario "commit の作者ログインが不明 → マージしない" patch \
+  "$(j "[$ok]" '[]' CLEAN app/dependabot '[{"authors":[{"login":null}]}]')" \
+  'pr view 7' 'pr merge|pr edit'
+scenario "commit が 0 件 → マージしない" patch "$(j "[$ok]" '[]' CLEAN app/dependabot '[]')" \
+  'pr view 7' 'pr merge|pr edit'
+scenario "全 commit が dependabot(複数) → マージする" patch \
+  "$(j "[$ok]" '[]' CLEAN app/dependabot '[{"authors":[{"login":"dependabot[bot]"}]},{"authors":[{"login":"dependabot[bot]"}]}]')" \
+  'pr merge 7' ''
+scenario "dependabot[bot] 表記でもマージする" patch "$(j "[$ok]" '[]' CLEAN 'dependabot[bot]')" \
+  'pr merge 7' ''
+
+# gh pr list の失敗で step が赤(非 0)になる
+: > "$tmp/log"
+if PATH="$tmp/bin:$PATH" GH_LOG="$tmp/log" LIST_KIND=patch LIST_FAIL=1 SCEN_JSON="$(j "[$ok]" '[]')" \
+  GITHUB_REPOSITORY=o/r GH_TOKEN=x DRY_RUN=false bash "$tmp/step.sh" >/dev/null 2>&1; then
+  printf 'FAIL gh pr list 失敗でも step が成功した\n'; fail=1
+else
+  echo "ok   gh pr list 失敗 → step が失敗"
+fi
 
 # dry-run は書き込み系を一切呼ばない
 : > "$tmp/log"

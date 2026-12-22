@@ -1,6 +1,6 @@
 # dependency-policy profile schema — v1
 #
-# Profiles define the recommended baseline for runtime versions and tool versions.
+# Profiles define the recommended baseline for tool versions.
 # Individual repositories reference a profile via:
 #
 #   dependency_profile: node-t2@1
@@ -25,13 +25,6 @@ profile:
   # Profile schema version
   version: integer # required; currently always 1
 
-  # runtime: language runtime version (minimum major)
-  runtime:
-    node: string # e.g. "22" — major only; lockfile controls patch
-    python: string # e.g. "3.11" — major.minor; patch not enforced
-    go: string # e.g. "1.23"
-    rust: string # e.g. "1.80" — matches rust-toolchain.toml channel
-
   # tools: named tool → pinned version
   # Validated against: package.json devDependencies, pyproject.toml dev deps
   tools:
@@ -47,5 +40,5 @@ override:
 
 # Drift check exit codes (dep-policy-check.sh)
 # 0: no drift
-# 1: drift detected (warn; does not fail CI by default)
-# 2: expired override detected (configurable: warn or fail)
+# 1: drift detected, including expired overrides (warn; fails CI only with fail-on-drift=true)
+# 2: abnormal (missing profile or policy dir, invalid YAML or expires, exception; always fails CI)

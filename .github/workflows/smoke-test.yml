@@ -1,7 +1,6 @@
 name: Smoke Test (Reusable)
 
 on:
-  # inputs は下の workflow_dispatch と同一に保つ（tests/smoke-inputs/run.sh が検査する）。
   workflow_call:
     inputs:
       service-url:
@@ -43,42 +42,6 @@ on:
         description: 最後に確認した HTTP ステータスコード
         value: ${{ jobs.smoke.outputs.status_code }}
 
-  # このリポ単体で動作確認するための手動実行（#40）。
-  # inputs は workflow_call と同一に保つこと。Actions は inputs の共有(anchor・参照)ができず、
-  # dispatch の UI 用に宣言が必須なため二重定義が残る。ずれは tests/smoke-inputs/run.sh (lint.yml) が検出する (#89)。
-  workflow_dispatch:
-    inputs:
-      service-url:
-        description: "ヘルスチェック対象のベース URL（例: https://api.example.com）"
-        type: string
-        required: true
-      health-path:
-        description: ヘルスチェック エンドポイント
-        type: string
-        default: "/health"
-      timeout:
-        description: タイムアウト（秒）— この時間内に 200 が返らなければ失敗
-        type: number
-        default: 60
-      retry-interval:
-        description: リトライ間隔（秒）
-        type: number
-        default: 5
-      expected-status:
-        description: 期待する HTTP ステータスコード
-        type: number
-        default: 200
-      extra-checks:
-        description: 追加チェック URL（改行区切り PATH:EXPECTED_STATUS）
-        type: string
-        default: ""
-      timeout-minutes:
-        description: >-
-          job の最大実行時間（分）。超過すると job をキャンセルする
-          （caller は通常渡さない）
-        type: number
-        default: 10
-
 jobs:
   smoke:
     name: Smoke Test
@@ -98,34 +61,49 @@ jobs:
           RETRY_INTERVAL: ${{ inputs.retry-interval }}
           EXPECTED_STATUS: ${{ inputs.expected-status }}
         run: |
+          # BEGIN smoke-check-loop
           URL="${SERVICE_URL}${HEALTH_PATH}"
           echo "Checking: $URL"
           echo "Timeout: ${TIMEOUT}s  Retry: ${RETRY_INTERVAL}s  Expected: ${EXPECTED_STATUS}"
 
-          elapsed=0
+          # 経過時間は curl・sleep を含めて SECONDS の差で測る。
+          start=$SECONDS
           status_code=0
 
-          while [ "$elapsed" -lt "$TIMEOUT" ]; do
-            status_code=$(curl -s -o /dev/null -w "%{http_code}" \
-              --max-time 10 --connect-timeout 5 "$URL" 2>/dev/null || true) # allow-true: curl 失敗は status_code 空として下のリトライ判定が扱う
+          while :; do
+            elapsed=$((SECONDS - start))
+            remaining=$((TIMEOUT - elapsed))
+            [ "$remaining" -gt 0 ] || break
 
-            echo "  [${elapsed}s] HTTP ${status_code}"
+            # curl 自体も残り時間で打ち切る（最大 10 秒）
+            max_time=10
+            [ "$remaining" -lt "$max_time" ] && max_time=$remaining
+            # curl が 0 以外で終わったら（200 受信後の転送失敗を含む）status_code を採らない
+            if ! status_code=$(curl -s -o /dev/null -w "%{http_code}" \
+              --max-time "$max_time" --connect-timeout 5 "$URL" 2>/dev/null); then
+              status_code=000
+            fi
+
+            echo "  [$((SECONDS - start))s] HTTP ${status_code}"
 
             if [ "$status_code" = "$EXPECTED_STATUS" ]; then
               echo "status_code=$status_code" >> "$GITHUB_OUTPUT"
-              echo "rollback=false" >> "$GITHUB_OUTPUT"
               echo "✅ Health check passed (HTTP ${status_code})"
               exit 0
             fi
 
-            sleep "$RETRY_INTERVAL"
-            elapsed=$((elapsed + RETRY_INTERVAL))
+            # sleep も残り時間を超えない
+            remaining=$((TIMEOUT - (SECONDS - start)))
+            [ "$remaining" -gt 0 ] || break
+            nap=$RETRY_INTERVAL
+            [ "$remaining" -lt "$nap" ] && nap=$remaining
+            sleep "$nap"
           done
 
           echo "status_code=$status_code" >> "$GITHUB_OUTPUT"
-          echo "rollback=true" >> "$GITHUB_OUTPUT"
           echo "❌ Health check failed after ${TIMEOUT}s (last HTTP ${status_code})"
           exit 1
+          # END smoke-check-loop
 
       - name: Extra endpoint checks
         id: extra
@@ -134,13 +112,17 @@ jobs:
           BASE_URL: ${{ inputs.service-url }}
           CHECKS: ${{ inputs.extra-checks }}
         run: |
+          # BEGIN smoke-extra-loop
           failed=0
           while IFS= read -r line; do
             [ -z "$line" ] && continue
-            path="${line%%:*}"
+            # 期待値は最後の ':' の後。path はそれより前(クエリに ':' を含んでもよい)
+            path="${line%:*}"
             expected="${line##*:}"
             url="${BASE_URL}${path}"
-            status=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "$url" 2>/dev/null || true) # allow-true: 失敗は status 空として直後の期待値比較で FAIL にする
+            if ! status=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "$url" 2>/dev/null); then
+              status=000
+            fi
             if [ "$status" = "$expected" ]; then
               echo "  ✅ $path → HTTP $status"
             else
@@ -153,20 +135,28 @@ jobs:
             echo "::error::${failed} extra endpoint(s) failed"
             exit 1
           fi
+          # END smoke-extra-loop
 
-      # rollback の決定 (#89)。health 失敗(check)または extra-checks 失敗で true。
+      # rollback の決定 (#89)。health 失敗(check)・extra-checks 失敗・cancelled で true。
       # outcome を見るので、どちらの step の失敗かを区別できる。
       - name: Decide rollback
         id: decide
         if: always()
         env:
-          CHECK_ROLLBACK: ${{ steps.check.outputs.rollback }}
           CHECK_OUTCOME: ${{ steps.check.outcome }}
           EXTRA_OUTCOME: ${{ steps.extra.outcome }}
+          EXTRA_CHECKS: ${{ inputs.extra-checks }}
         run: |
           # BEGIN smoke-rollback-decide
           rollback=false
-          if [ "$CHECK_ROLLBACK" = true ] || [ "$CHECK_OUTCOME" = failure ] || [ "$EXTRA_OUTCOME" = failure ]; then
+          # cancelled(job タイムアウト・run のキャンセル)も true: 検査が終わっていない状態は健全と言えない
+          case "$CHECK_OUTCOME $EXTRA_OUTCOME" in
+            *failure* | *cancelled*) need=1 ;;
+            *) need=0 ;;
+          esac
+          # extra-checks 指定時に extra が実行されなかった(skipped)場合も true: 検査が行われていない
+          if [ -n "$EXTRA_CHECKS" ] && [ "$EXTRA_OUTCOME" = skipped ]; then need=1; fi
+          if [ "$need" = 1 ]; then
             rollback=true
             echo "::error::Smoke test failed — rollback required"
           fi

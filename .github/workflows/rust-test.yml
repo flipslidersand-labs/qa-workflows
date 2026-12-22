@@ -27,6 +27,12 @@ on:
         description: 実行ディレクトリ
         type: string
         default: "."
+      artifact-suffix:
+        description: >-
+          coverage artifact 名の末尾に付ける識別子。同じ run で本 workflow を
+          2 回以上呼ぶとき、呼び出しごとに別の値を渡す（空なら付けない）
+        type: string
+        default: ""
       runner:
         description: >-
           実行 runner。未指定なら vars.GATE_RUNNER を使う
@@ -69,7 +75,7 @@ on:
         default: 45
     secrets:
       token:
-        description: GitHub token（必要な場合）
+        description: 未使用・非推奨（互換のため宣言だけ残す。PR コメントは github.token を使う）
         required: false
 
 jobs:
@@ -81,7 +87,36 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      # 同じホストの runner が ~/.cargo と ~/.rustup を共有すると、別の job の
+      # rustup の入れ直しや toolchain の更新で、ビルド中の rustc や rustup が消える
+      # (cargo: command not found / No such file / Text file busy)。
+      # job ごとの一時領域(RUNNER_TEMP)に分け、rustup もそこに入れる（#150）。
+      # _work が job をまたいで残る runner があり、PR の job が rustup・cargo を
+      # 差し替えると後の job が実行しうるため、_work 配下には置かない（#202）
+      - name: Isolate CARGO_HOME / RUSTUP_HOME per job
+        shell: bash
+        run: |
+          base="$RUNNER_TEMP/rust-home"
+          export CARGO_HOME="$base/cargo" RUSTUP_HOME="$base/rustup"
+          # rustup-init を版固定で取り、固定の sha256 で照合してから実行する(#203)。
+          # 版を上げるときは版と両 sha256 を更新する。
+          rustup_ver="1.29.4"
+          case "$(uname -m)" in
+            x86_64) triple="x86_64-unknown-linux-gnu"; want="dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13" ;;
+            aarch64) triple="aarch64-unknown-linux-gnu"; want="62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125" ;;
+            *) echo "::error::rustup-init の sha256 が未登録の arch: $(uname -m)"; exit 1 ;;
+          esac
+          init="$RUNNER_TEMP/rustup-init"
+          curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail \
+            -o "$init" "https://static.rust-lang.org/rustup/archive/${rustup_ver}/${triple}/rustup-init"
+          echo "${want}  ${init}" | sha256sum -c -
+          chmod +x "$init"
+          "$init" --default-toolchain none --no-modify-path -y
+          echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
+          echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ inputs.rust-version }}
           components: rustfmt, clippy, llvm-tools-preview
@@ -90,6 +125,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: ${{ inputs.working-directory }}
+          # 同じホストの runner が共有する ~/.cargo/bin を復元・後始末で触らない（#150）
+          cache-bin: false
 
       - name: Install system deps
         if: ${{ inputs.system-deps != '' }}
@@ -118,7 +155,12 @@ jobs:
         run: |
           read -r -a CLIPPY_ARR <<< "$CLIPPY_ARGS"
           read -r -a DENY_ARR <<< "$CLIPPY_DENY"
-          cargo clippy "${CLIPPY_ARR[@]}" -- -D "${DENY_ARR[@]}"
+          # lint ごとに -D を付ける。空なら -D を付けない
+          DENY_FLAGS=()
+          for lint in ${DENY_ARR[@]+"${DENY_ARR[@]}"}; do
+            DENY_FLAGS+=(-D "$lint")
+          done
+          cargo clippy "${CLIPPY_ARR[@]}" -- ${DENY_FLAGS[@]+"${DENY_FLAGS[@]}"}
 
       - name: cargo build
         working-directory: ${{ inputs.working-directory }}
@@ -157,46 +199,34 @@ jobs:
         if: ${{ always() && inputs.run-tests && inputs.run-coverage }}
         uses: actions/upload-artifact@v7
         with:
-          name: rust-coverage-${{ github.sha }}
+          name: rust-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
           path: ${{ inputs.working-directory }}/lcov.info
           retention-days: 7
 
-      - name: PR coverage comment
-        if: ${{ always() && inputs.run-coverage && github.event_name == 'pull_request' }}
+      - name: Compute coverage percentage
+        id: cov
+        if: ${{ always() && inputs.run-tests && inputs.run-coverage &&github.event_name == 'pull_request' }}
         continue-on-error: true
-        uses: actions/github-script@v9
-        env:
-          WORKING_DIRECTORY: ${{ inputs.working-directory }}
-          COVERAGE_THRESHOLD: ${{ inputs.coverage-threshold }}
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          if [ ! -f lcov.info ]; then
+            echo 'error=lcov.info の読み込みに失敗しました: ファイルが無い' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          pct="$(awk -F: '/^LH:/{lh+=$2} /^LF:/{lf+=$2} END{if (lf>0) printf "%.1f", lh/lf*100}' lcov.info)"
+          if [ -z "$pct" ]; then
+            echo 'error=lcov.info の読み込みに失敗しました: lcov.info に LF レコードが無い' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "pct=$pct" >> "$GITHUB_OUTPUT"
+
+      - name: PR coverage comment
+        if: ${{ always() && inputs.run-tests && inputs.run-coverage &&github.event_name == 'pull_request' }}
+        continue-on-error: true
+        uses: flipslidersand-labs/qa-workflows/.github/actions/coverage-comment@main
         with:
-          script: |
-            const fs = require('fs');
-            const path = require('path');
-            const lcov = path.join(process.env.WORKING_DIRECTORY, 'lcov.info');
-            const MARKER = '<!-- qa-workflows-coverage-comment -->';
-            let body;
-            try {
-              const text = fs.readFileSync(lcov, 'utf8');
-              let lh = 0, lf = 0;
-              for (const line of text.split('\n')) {
-                if (line.startsWith('LH:')) lh += parseInt(line.slice(3), 10) || 0;
-                if (line.startsWith('LF:')) lf += parseInt(line.slice(3), 10) || 0;
-              }
-              if (lf === 0) throw new Error('lcov.info に LF レコードが無い');
-              const pct = ((lh / lf) * 100).toFixed(1);
-              const threshold = Number(process.env.COVERAGE_THRESHOLD);
-              const status = Number(pct) >= threshold ? '✅' : '❌';
-              body = MARKER + '\n### 📊 Rust coverage: **' + pct + '%** ' + status +
-                '\n\n閾値: ' + threshold + '% | working-directory: `' + process.env.WORKING_DIRECTORY + '`';
-            } catch (e) {
-              body = MARKER + '\n### 📊 Rust coverage\nlcov.info の読み込みに失敗しました: ' + e.message;
-            }
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
-            });
-            const existing = comments.find(c => c.body && c.body.includes(MARKER));
-            if (existing) {
-              await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body });
-            } else {
-              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body });
-            }
+          language: Rust
+          pct: ${{ steps.cov.outputs.pct }}
+          threshold: ${{ inputs.coverage-threshold }}
+          working-directory: ${{ inputs.working-directory }}
+          error: ${{ steps.cov.outputs.error }}

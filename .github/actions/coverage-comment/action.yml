@@ -1,0 +1,42 @@
+name: coverage-comment
+description: >-
+  PR に coverage コメントを投稿する。言語・working-directory ごとの marker
+  （`<!-- qa-workflows-coverage-comment:lang=...;wd=... -->`）が付いた github-actions[bot] の
+  既存コメントがあれば更新する。呼び出し側の job に pull-requests: write が要る
+  （無いと 403 で失敗する。step 側で continue-on-error: true を付けて使う）
+
+inputs:
+  language:
+    description: 見出しに出す言語名（例 Python / Go / Rust）
+    required: true
+  pct:
+    description: coverage の % 値（数値文字列）。空なら計測失敗のコメントにする
+    required: false
+    default: ""
+  threshold:
+    description: 閾値（%）
+    required: true
+  working-directory:
+    description: 本文に表示する working-directory
+    required: false
+    default: "."
+  error:
+    description: pct が空のときに本文へ出す失敗理由。空なら既定の文言
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Post coverage comment
+      uses: actions/github-script@v9
+      env:
+        COV_LANGUAGE: ${{ inputs.language }}
+        COV_PCT: ${{ inputs.pct }}
+        COV_THRESHOLD: ${{ inputs.threshold }}
+        COV_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        COV_ERROR: ${{ inputs.error }}
+        COV_ACTION_PATH: ${{ github.action_path }}
+      with:
+        script: |
+          await require(process.env.COV_ACTION_PATH + '/lib.js').main({ github, context });

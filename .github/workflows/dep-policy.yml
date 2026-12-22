@@ -1,6 +1,6 @@
 name: Dependency Policy Drift (Reusable)
 
-# 依存ベースラインからの drift を検知する（dev-infrastructure#1134）。
+# 依存ベースラインからの drift を検知する。
 # スクリプトとプロファイルは qa-workflows に置く（public。private リポの横断 checkout は
 # 既定の GITHUB_TOKEN で読めず、continue-on-error で緑のまま空振りしていたため）。
 # caller のリポ直下に dep-policy.yaml（例: `dependency_profile: node-t2@1`）が必要。無ければスキップする。
@@ -73,17 +73,29 @@ jobs:
         with:
           python-version: "3.12"
 
+      # pip のキャッシュを job ごとの一時領域(RUNNER_TEMP)に分ける。共有の ~/.cache/pip だと、
+      # 別 job が置いた wheel を後続 job が使いうる (#255)
+      - name: Isolate PIP_CACHE_DIR per job
+        if: steps.has-policy.outputs.found == 'true'
+        run: echo "PIP_CACHE_DIR=$RUNNER_TEMP/pip-cache" >> "$GITHUB_ENV"
+
       - name: Dependency policy drift check
         if: steps.has-policy.outputs.found == 'true'
         env:
           FAIL_ON_DRIFT: ${{ inputs.fail-on-drift }}
         run: |
-          python -m pip install pyyaml --quiet --disable-pip-version-check
+          python -m pip install "pyyaml==6.0.5" --quiet --disable-pip-version-check
           rc=0
           python .qa-workflows/scripts/dep-policy-check.py \
             --policy-dir .qa-workflows/dependency-policy || rc=$?
-          if [ "$rc" -ne 0 ]; then
+          # 0=一致 / 1=drift / 2=異常（profile・policy 不在、不正 YAML・expires、例外）
+          if [ "$rc" -eq 1 ]; then
             echo "::warning::dependency drift detected (exit ${rc})"
-            [ "$FAIL_ON_DRIFT" = "true" ] && exit "$rc"
+            if [ "$FAIL_ON_DRIFT" = "true" ]; then
+              exit "$rc"
+            fi
+          elif [ "$rc" -ne 0 ]; then
+            echo "::error::dep-policy check failed abnormally (exit ${rc})"
+            exit "$rc"
           fi
           exit 0

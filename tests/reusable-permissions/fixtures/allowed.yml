@@ -1,0 +1,8 @@
+name: x
+on:
+  workflow_call:
+jobs:
+  a:
+    permissions: {}  # allow-permissions: 検証用の例外
+    runs-on: x
+    steps: []

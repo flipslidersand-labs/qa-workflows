@@ -1,6 +1,6 @@
 name: Dependabot Auto-merge Triage (Reusable)
 
-# ADR#05(dev-platform)の実装をreusable化したもの。
+# 依存更新の自動マージを reusable 化したもの。
 # マージの判断は dependabot-auto-merge-minor.yml(promoter)に集約する(#106)。
 # ここでは区分ごとのラベルを付けるだけで、`gh pr merge --auto` は使わない
 # (--auto は必須チェック=gitleaks のみを待ち、テストが赤でもマージするため。ADR-022)。
@@ -77,8 +77,6 @@ jobs:
             --description "patch更新。全チェック成功を待ってpromoterがマージ" --force
           gh label create "dependabot/minor-pending" --repo "$GITHUB_REPOSITORY" --color FBCA04 \
             --description "minor更新。24h待機後、全チェック成功を待ってpromoterがマージ" --force
-          gh label create "dependabot/minor-promoted" --repo "$GITHUB_REPOSITORY" --color 0E8A16 \
-            --description "minor更新。24h経過しauto-merge有効化済み" --force
           gh label create "dependabot/major" --repo "$GITHUB_REPOSITORY" --color B60205 \
             --description "major更新。auto-merge対象外・手動レビュー必須" --force
 
@@ -104,37 +102,28 @@ jobs:
             echo "is-security=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Security advisory → 手動レビュー
-        if: ${{ steps.security.outputs.is-security == 'true' }}
+      # ラベルは 1 step で付ける。security かつ major は両ラベル(security-review と major)。
+      # security の patch/minor は security-review のみ(自動処理から除外)
+      - name: ラベル付け(security / patch / minor / major)
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          IS_SECURITY: ${{ steps.security.outputs.is-security }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          NEW_VERSION: ${{ steps.metadata.outputs.new-version }}
         run: |
-          gh pr edit "${{ github.event.pull_request.html_url }}" --add-label "dependabot/security-review"
-
-      - name: patch → patch-pending ラベル(マージは promoter が全チェック成功を確認して実行)
-        if: ${{ steps.security.outputs.is-security != 'true' && steps.metadata.outputs.update-type == 'version-update:semver-patch' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh pr edit "${{ github.event.pull_request.html_url }}" --add-label "dependabot/patch-pending"
-
-      - name: minor → 24h待機ラベル
-        if: ${{ steps.security.outputs.is-security != 'true' && steps.metadata.outputs.update-type == 'version-update:semver-minor' && !startsWith(steps.metadata.outputs.new-version, '0.') }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh pr edit "${{ github.event.pull_request.html_url }}" --add-label "dependabot/minor-pending"
-
-      - name: 0.x の minor → 手動レビューラベル(semver 0.x は minor が breaking 相当)
-        if: ${{ steps.security.outputs.is-security != 'true' && steps.metadata.outputs.update-type == 'version-update:semver-minor' && startsWith(steps.metadata.outputs.new-version, '0.') }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh pr edit "${{ github.event.pull_request.html_url }}" --add-label "dependabot/major"
-
-      - name: major → 手動レビューラベル
-        if: ${{ steps.metadata.outputs.update-type == 'version-update:semver-major' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh pr edit "${{ github.event.pull_request.html_url }}" --add-label "dependabot/major"
+          args=()
+          [ "$IS_SECURITY" = true ] && args+=(--add-label "dependabot/security-review")
+          case "$UPDATE_TYPE" in
+            version-update:semver-major) args+=(--add-label "dependabot/major") ;;
+            version-update:semver-patch | version-update:semver-minor)
+              if [ "$IS_SECURITY" != true ]; then
+                # semver 0.x は minor が breaking 相当のため major 扱い(手動レビュー)
+                case "$UPDATE_TYPE:$NEW_VERSION" in
+                  version-update:semver-patch:*) args+=(--add-label "dependabot/patch-pending") ;;
+                  *:0.*) args+=(--add-label "dependabot/major") ;;
+                  *) args+=(--add-label "dependabot/minor-pending") ;;
+                esac
+              fi ;;
+          esac
+          if [ "${#args[@]}" -gt 0 ]; then gh pr edit "$PR_URL" "${args[@]}"; fi

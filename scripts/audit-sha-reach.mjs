@@ -16,9 +16,32 @@ export function extractPinnedShas(content) {
   return [...shas];
 }
 
-/** compare API の status から到達可否を判定。404(null)・diverged は到達不能。 */
+/**
+ * compare main...sha の status から到達可否を判定。identical・behind だけ到達可能。
+ * ahead は「sha が main に含まれない」(squash 後にブランチを消した型)、404(null)・diverged も不能。
+ */
 export function isReachable(status) {
-  return ["ahead", "identical", "behind"].includes(status);
+  return ["identical", "behind"].includes(status);
+}
+
+/** reusable を呼ぶ有効な uses 行があるか。コメント行・別の値の中の言及は数えない。 */
+export function isAdopted(content, reusable) {
+  const needle = `qa-workflows/.github/workflows/${reusable}`;
+  return String(content ?? "")
+    .split("\n")
+    .some((line) => {
+      const m = /^\s*(?:-\s*)?uses:\s*["']?(\S+)/.exec(line);
+      return m !== null && m[1].includes(needle);
+    });
+}
+
+/** repo list の取得件数が上限に達したら、取りこぼしの可能性があるので throw(非 0 終了)。 */
+export function assertRepoListWithinLimit(count, limit, org) {
+  if (count >= limit) {
+    throw new Error(
+      `${org}: repo list が上限 ${limit} 件に達した(取りこぼしの可能性)。上限を上げて再実行する`,
+    );
+  }
 }
 
 /**
@@ -29,7 +52,12 @@ export function checkPins(shas, fetchStatus) {
   return shas.map((sha) => {
     try {
       const status = fetchStatus(sha) ?? "not-found";
-      return { sha, status, reachable: isReachable(status) };
+      return {
+        sha,
+        status,
+        reachable: isReachable(status),
+        outsideMain: status === "ahead",
+      };
     } catch {
       return { sha, status: "error", reachable: null };
     }

@@ -40,6 +40,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Go のビルド・モジュールキャッシュを job ごとの一時領域(RUNNER_TEMP)に分ける (#255、go-test.yml と同じ)
+      - name: Isolate GOCACHE / GOMODCACHE per job
+        run: |
+          echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
+          echo "GOMODCACHE=$RUNNER_TEMP/go-mod" >> "$GITHUB_ENV"
+
       - uses: actions/setup-go@v7
         with:
           go-version: ${{ inputs.go-version }}
@@ -47,10 +53,13 @@ jobs:
           cache: ${{ runner.environment == 'github-hosted' }}
 
       - uses: reviewdog/action-golangci-lint@284129a3ac23bc5d8ac1522e0b6511df74a8836d # v2
-        continue-on-error: true
+        continue-on-error: ${{ !inputs.fail-on-error }}
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           reporter: github-pr-review
           filter_mode: added
           fail_level: ${{ inputs.fail-on-error && 'error' || 'none' }}
           workdir: ${{ inputs.working-directory }}
+          # golangci のキャッシュも self-hosted では無効化。常駐 runner で約3.2GB を毎回受け取り、
+          # 15 分の上限で cancelled になったため
+          cache: ${{ runner.environment == 'github-hosted' }}

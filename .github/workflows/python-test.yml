@@ -15,6 +15,12 @@ on:
         description: テスト実行ディレクトリ
         type: string
         default: "."
+      artifact-suffix:
+        description: >-
+          coverage artifact 名の末尾に付ける識別子。同じ run で本 workflow を
+          2 回以上呼ぶとき、呼び出しごとに別の値を渡す（空なら付けない）
+        type: string
+        default: ""
       test-path:
         description: pytest の対象パス
         type: string
@@ -48,9 +54,33 @@ on:
       ruff-version:
         description: >-
           ruff の固定バージョン。空なら caller の .pre-commit-config.yaml の
-          ruff-pre-commit rev（先頭の v を除く）、それも無ければ最新
+          ruff-pre-commit rev（先頭の v を除く）、それも無ければ 0.17.8
         type: string
         default: ""
+      type-check:
+        description: >-
+          型検査ツール。空なら実行しない（既定）。`pyright` または `mypy`。
+          それ以外の値はエラー。ツールは依存に入れるか type-check-version で指定する
+        type: string
+        default: ""
+      type-check-paths:
+        description: >-
+          型検査の対象パス（空白区切り・引用符は解釈されない）。
+          空なら対象を渡さず [tool.pyright] / [tool.mypy] の設定に任せる
+        type: string
+        default: ""
+      type-check-version:
+        description: >-
+          型検査ツールの固定版。空なら依存に入っている版を使う（版は log に出す）。
+          指定すると pip install "<tool>==<版>" で入れる
+        type: string
+        default: ""
+      type-check-mode:
+        description: >-
+          block（既定）は型エラーで job を落とす。warn は型エラーを警告と summary に出し
+          job は緑のまま。設定ミス・ツール未導入は warn でも失敗
+        type: string
+        default: "block"
       runner:
         description: >-
           実行 runner。未指定なら vars.GATE_RUNNER を使う
@@ -65,6 +95,7 @@ on:
         default: 30
     secrets:
       token:
+        description: 未使用・非推奨（互換のため宣言だけ残す。PR コメントは github.token を使う）
         required: false
 
 jobs:
@@ -73,6 +104,11 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v7
+
+      # pip のキャッシュを job ごとの一時領域(RUNNER_TEMP)に分ける。共有の ~/.cache/pip だと、
+      # 別 job が置いた wheel を後続 job が使いうる (#255)
+      - name: Isolate PIP_CACHE_DIR per job
+        run: echo "PIP_CACHE_DIR=$RUNNER_TEMP/pip-cache" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v7
         with:
@@ -104,7 +140,7 @@ jobs:
         env:
           RUFF_VERSION_INPUT: ${{ inputs.ruff-version }}
         run: |
-          # 版の優先順位: ruff-version 入力 > .pre-commit-config.yaml の ruff-pre-commit rev > 最新 (#96)
+          # 版の優先順位: ruff-version 入力 > .pre-commit-config.yaml の ruff-pre-commit rev > 固定の既定版 (#96)
           RUFF_VER="$RUFF_VERSION_INPUT"
           if [ -z "$RUFF_VER" ] && [ -f "$GITHUB_WORKSPACE/.pre-commit-config.yaml" ]; then
             # BEGIN ruff-rev-extract (tests/ruff-rev/run.sh がこの区間を抜き出して検証する)
@@ -125,7 +161,8 @@ jobs:
             # END ruff-rev-extract
             [ -n "$RUFF_VER" ] && echo "ruff ${RUFF_VER} (.pre-commit-config.yaml の rev から)"
           fi
-          RUFF_SPEC="ruff"
+          # rev も入力も無いときの既定。reviewdog-python.yml の ruff と同じ版(手で揃える。docs の固定版の表を参照)
+          RUFF_SPEC="ruff==0.17.8"
           if [ -n "$RUFF_VER" ]; then
             RUFF_SPEC="ruff==${RUFF_VER}"
           fi
@@ -133,17 +170,60 @@ jobs:
           ruff check .
           ruff format --check .
 
+      # 型検査(任意・既定 off)。設定ミスは warn でも落とすため、検証/導入と実行を分ける。
+      - name: Set up type checker
+        if: ${{ inputs.type-check != '' }}
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          TOOL: ${{ inputs.type-check }}
+          TOOL_VERSION: ${{ inputs.type-check-version }}
+          MODE: ${{ inputs.type-check-mode }}
+        run: |
+          set -euo pipefail
+          case "$TOOL" in pyright|mypy) ;; *) echo "::error::type-check must be pyright or mypy (got: $TOOL)"; exit 2;; esac
+          case "$MODE" in block|warn) ;; *) echo "::error::type-check-mode must be block or warn (got: $MODE)"; exit 2;; esac
+          if [ -n "$TOOL_VERSION" ]; then pip install --quiet "${TOOL}==${TOOL_VERSION}"; fi
+          command -v "$TOOL" >/dev/null || { echo "::error::$TOOL not installed: add it to the dev extras or set type-check-version"; exit 2; }
+          "$TOOL" --version
+
+      - name: Type check
+        if: ${{ inputs.type-check != '' }}
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          TOOL: ${{ inputs.type-check }}
+          MODE: ${{ inputs.type-check-mode }}
+          PATHS: ${{ inputs.type-check-paths }}
+        run: |
+          # 既定シェルは bash -e。rc を自分で見るため -e を明示的に外す
+          set +e
+          set -uo pipefail
+          read -r -a PATH_ARR <<< "$PATHS"
+          # 空配列でも set -u で落ちない書き方(古い bash 対策)
+          "$TOOL" ${PATH_ARR[@]+"${PATH_ARR[@]}"}
+          rc=$?
+          # 型エラー(rc=1)だけを warn で許容する。rc>=2 (設定ミス・クラッシュ) は常に失敗
+          if [ "$rc" -eq 1 ] && [ "$MODE" = "warn" ]; then
+            echo "::warning title=type-check::type errors found ($TOOL, warn mode)"
+            echo "### type-check: 型エラーあり (warn モード・job は緑)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit "$rc"
+
       - name: Run tests
         if: ${{ inputs.run-tests }}
         working-directory: ${{ inputs.working-directory }}
         env:
           COVERAGE_THRESHOLD: ${{ inputs.coverage-threshold }}
           TEST_PATH: ${{ inputs.test-path }}
+          PYTEST_ARGS: ${{ inputs.pytest-args }}
         run: |
           # test-path は空白区切りで分割 (引用符は解釈しない) (#83)
           read -r -a TEST_PATH_ARR <<< "$TEST_PATH"
-          # pytest-args は引用符入り (-k "not gpu") の caller があるため据え置き (#83)
-          pytest "${TEST_PATH_ARR[@]}" ${{ inputs.pytest-args }} \
+          # pytest-args は shlex で分割 (引用符は解釈。$ 展開・コマンド置換・glob はしない) (#83)
+          # 引用符の不整合で shlex が失敗したら step を落とす (プロセス置換だと失敗を拾えず、引数が黙って消える)
+          python -c 'import os,shlex,sys; sys.stdout.write("".join(a + "\0" for a in shlex.split(os.environ["PYTEST_ARGS"])))' > "$RUNNER_TEMP/pytest-args.bin"
+          mapfile -d '' -t PYTEST_ARR < "$RUNNER_TEMP/pytest-args.bin"
+          pytest "${TEST_PATH_ARR[@]}" ${PYTEST_ARR[@]+"${PYTEST_ARR[@]}"} \
             --cov=. \
             --cov-report=term-missing \
             --cov-report=xml:coverage.xml \
@@ -154,42 +234,34 @@ jobs:
         if: ${{ always() && inputs.run-tests }}
         uses: actions/upload-artifact@v7
         with:
-          name: python-coverage-${{ github.sha }}
+          name: python-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
           path: ${{ inputs.working-directory }}/coverage.xml
           retention-days: 7
+
+      - name: Compute coverage percentage
+        id: cov
+        if: ${{ always() && inputs.run-tests && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          if [ ! -f coverage.xml ]; then
+            echo 'error=coverage.xml の読み込みに失敗しました: ファイルが無い' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          rate="$(grep -o -m1 'line-rate="[0-9.]*"' coverage.xml | head -n1 | grep -o '[0-9.]*' || true)" # allow-true: 見つからなければ rate 空として直後の分岐で error を出す
+          if [ -z "$rate" ]; then
+            echo 'error=coverage.xml の読み込みに失敗しました: line-rate not found in coverage.xml' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "pct=$(awk -v r="$rate" 'BEGIN{printf "%.1f", r*100}')" >> "$GITHUB_OUTPUT"
 
       - name: PR coverage comment
         if: ${{ always() && inputs.run-tests && github.event_name == 'pull_request' }}
         continue-on-error: true
-        uses: actions/github-script@v9
-        env:
-          WORKING_DIRECTORY: ${{ inputs.working-directory }}
-          COVERAGE_THRESHOLD: ${{ inputs.coverage-threshold }}
+        uses: flipslidersand-labs/qa-workflows/.github/actions/coverage-comment@main
         with:
-          script: |
-            const fs = require('fs');
-            const path = require('path');
-            const cov = path.join(process.env.WORKING_DIRECTORY, 'coverage.xml');
-            const MARKER = '<!-- qa-workflows-coverage-comment -->';
-            let body;
-            try {
-              const xml = fs.readFileSync(cov, 'utf8');
-              const m = xml.match(/line-rate="([0-9.]+)"/);
-              if (!m) throw new Error('line-rate not found in coverage.xml');
-              const pct = (parseFloat(m[1]) * 100).toFixed(1);
-              const threshold = Number(process.env.COVERAGE_THRESHOLD);
-              const status = Number(pct) >= threshold ? '✅' : '❌';
-              body = MARKER + '\n### 📊 Python coverage: **' + pct + '%** ' + status +
-                '\n\n閾値: ' + threshold + '% | working-directory: `' + process.env.WORKING_DIRECTORY + '`';
-            } catch (e) {
-              body = MARKER + '\n### 📊 Python coverage\ncoverage.xml の読み込みに失敗しました: ' + e.message;
-            }
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
-            });
-            const existing = comments.find(c => c.body && c.body.includes(MARKER));
-            if (existing) {
-              await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body });
-            } else {
-              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body });
-            }
+          language: Python
+          pct: ${{ steps.cov.outputs.pct }}
+          threshold: ${{ inputs.coverage-threshold }}
+          working-directory: ${{ inputs.working-directory }}
+          error: ${{ steps.cov.outputs.error }}

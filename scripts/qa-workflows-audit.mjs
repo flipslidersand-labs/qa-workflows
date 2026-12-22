@@ -17,11 +17,18 @@
  * 大規模すぎるので分割すべき、等の質的判断)は自動化せず、レポートに
  * "needs-review" として出すだけに留める。
  */
-import { execSync } from "child_process";
-import { extractPinnedShas, checkPins } from "./audit-sha-reach.mjs";
+import { execFileSync } from "child_process";
+import { getFileContent as getFileContentWith } from "./audit-file-content.mjs";
+import {
+  extractPinnedShas,
+  checkPins,
+  isAdopted,
+  assertRepoListWithinLimit,
+} from "./audit-sha-reach.mjs";
 import {
   BASE_COMMIT,
   CALLER_FILE_RE,
+  detectSelfAutoMerge,
   extractDependabotUses,
   judgeDependabotCaller,
 } from "./audit-dependabot.mjs";
@@ -43,54 +50,72 @@ const REUSABLE_BY_MANIFEST = [
 
 const print = (msg) => process.stdout.write(`${msg}\n`);
 
-function gh(cmd) {
-  return execSync(`gh ${cmd}`, {
+// 引数は配列で渡し、シェルを通さない(他リポ由来の ref・パスをシェルに解釈させない)。
+function gh(args) {
+  return execFileSync("gh", args, {
     encoding: "utf8",
     stdio: ["pipe", "pipe", "pipe"],
   }).trim();
 }
 
-function ghJson(cmd, fallback = []) {
-  try {
-    return JSON.parse(gh(cmd));
-  } catch {
-    return fallback;
-  }
+// API 失敗(非 0 終了)・JSON 不正は例外にする。「0 件」と区別できないと
+// --apply が追跡 Issue を見落として重複作成する(#198)。
+function ghJson(args) {
+  return JSON.parse(gh(args));
 }
 
+const NOT_FOUND_RE = /404|Not Found|No common ancestor/i;
+const isNotFound = (e) => NOT_FOUND_RE.test(String(e.stderr ?? e.message));
+
+const REPO_LIST_LIMIT = 300;
+
 function getActiveRepos(org) {
-  return ghJson(
-    `repo list ${org} --limit 300 --json nameWithOwner,isArchived,defaultBranchRef --jq '[.[] | select(.isArchived | not) | {name: .nameWithOwner, branch: .defaultBranchRef.name}]'`,
-  );
+  const all = ghJson([
+    "repo", "list", org, "--limit", String(REPO_LIST_LIMIT),
+    "--json", "nameWithOwner,isArchived,defaultBranchRef",
+  ]);
+  // archived 除外の前の件数で判定する(上限到達なら取りこぼしがありうる)。
+  assertRepoListWithinLimit(all.length, REPO_LIST_LIMIT, org);
+  return all
+    .filter((r) => !r.isArchived)
+    .map((r) => ({ name: r.nameWithOwner, branch: r.defaultBranchRef?.name }));
+}
+
+// 404(空リポ・workflows ディレクトリ無し)だけ「無い」として扱い、他の失敗は throw。
+function ghOrDefault(args, parse, fallback) {
+  try {
+    return parse(gh(args));
+  } catch (e) {
+    if (isNotFound(e)) return fallback;
+    throw e;
+  }
 }
 
 function listRootFiles(repo, branch) {
-  try {
-    return ghJson(`api repos/${repo}/contents?ref=${branch} --jq '[.[].name]'`);
-  } catch {
-    return [];
-  }
+  return ghOrDefault(
+    ["api", `repos/${repo}/contents?ref=${branch}`, "--jq", "[.[].name]"],
+    JSON.parse,
+    [],
+  );
 }
 
 function listWorkflowFiles(repo, branch) {
-  try {
-    return ghJson(
-      `api repos/${repo}/contents/.github/workflows?ref=${branch} --jq '[.[] | select(.type=="file") | .name]'`,
-    );
-  } catch {
-    return [];
-  }
+  return ghOrDefault(
+    [
+      "api",
+      `repos/${repo}/contents/.github/workflows?ref=${branch}`,
+      "--jq",
+      '[.[] | select(.type=="file") | .name]',
+    ],
+    JSON.parse,
+    [],
+  );
 }
 
-function getFileContent(repo, branch, path) {
-  try {
-    return gh(
-      `api repos/${repo}/contents/${path}?ref=${branch} --jq '.content' | base64 -d`,
-    );
-  } catch {
-    return "";
-  }
-}
+const getFileContent = (repo, branch, path) =>
+  getFileContentWith(repo, branch, path, gh);
+
+const issueTitle = (lang) => `qa-workflows reusable workflow (${lang}) 導入`;
 
 function detectLanguage(repo, branch) {
   const rootFiles = listRootFiles(repo, branch);
@@ -100,11 +125,15 @@ function detectLanguage(repo, branch) {
   return null;
 }
 
-function findTrackingIssue(repo) {
-  const issues = ghJson(
-    `issue list --repo ${repo} --search "qa-workflows reusable workflow" --state open --json number,title`,
-  );
-  return issues[0]?.number ?? null;
+// 検索結果の先頭ではなく、題が createIssue の題と完全一致するものだけを追跡 Issue とする。
+function findTrackingIssue(repo, lang) {
+  if (!lang) return null;
+  const issues = ghJson([
+    "issue", "list", "--repo", repo,
+    "--search", "qa-workflows reusable workflow",
+    "--state", "open", "--limit", "100", "--json", "number,title",
+  ]);
+  return issues.find((i) => i.title === issueTitle(lang))?.number ?? null;
 }
 
 function auditRepo(repo, branch) {
@@ -115,21 +144,18 @@ function auditRepo(repo, branch) {
   let adopted = false;
   const pinnedShas = new Set();
   const dependabotUses = [];
+  const selfAutoMerge = [];
   if (hasCi) {
     for (const f of workflowFiles) {
       const content = getFileContent(repo, branch, `.github/workflows/${f}`);
-      if (
-        detected &&
-        content.includes(`qa-workflows/.github/workflows/${detected.reusable}`)
-      ) {
-        adopted = true;
-      }
+      if (detected && isAdopted(content, detected.reusable)) adopted = true;
       for (const sha of extractPinnedShas(content)) pinnedShas.add(sha);
       if (CALLER_FILE_RE.test(f)) dependabotUses.push(...extractDependabotUses(content));
+      for (const h of detectSelfAutoMerge(content)) selfAutoMerge.push({ file: f, ...h });
     }
   }
 
-  const trackingIssue = findTrackingIssue(repo);
+  const trackingIssue = findTrackingIssue(repo, detected?.lang);
 
   return {
     repo,
@@ -138,46 +164,35 @@ function auditRepo(repo, branch) {
     lang: detected?.lang ?? "unknown",
     adopted,
     trackingIssue,
-    pins: checkPins([...pinnedShas], fetchCompareStatus),
+    selfAutoMerge,
+    pins: checkPins([...pinnedShas], (sha) => fetchStatus("main", sha)),
     dependabot: judgeDependabotCaller(
       { uses: dependabotUses },
-      fetchBaseStatus,
+      (ref) => fetchStatus(BASE_COMMIT, ref),
     ),
   };
 }
 
-// #108 のマージコミットとの compare status(BASE...ref)。404 は null、それ以外は throw。
-function fetchBaseStatus(ref) {
-  try {
-    return gh(
-      `api repos/flipslidersand-labs/qa-workflows/compare/${BASE_COMMIT}...${ref} --jq .status`,
-    );
-  } catch (e) {
-    if (/404|Not Found|No common ancestor/i.test(String(e.stderr ?? e.message))) {
-      return null;
-    }
-    throw e;
-  }
-}
-
-// qa-workflows main との compare status。404 は null、それ以外の失敗は throw。
-function fetchCompareStatus(sha) {
-  try {
-    return gh(
-      `api repos/flipslidersand-labs/qa-workflows/compare/main...${sha} --jq .status`,
-    );
-  } catch (e) {
-    if (/404|Not Found|No common ancestor/i.test(String(e.stderr ?? e.message))) {
-      return null;
-    }
-    throw e;
-  }
+// qa-workflows の base...ref の compare status。404 は null、それ以外の失敗は throw。
+function fetchStatus(base, ref) {
+  return ghOrDefault(
+    [
+      "api",
+      `repos/flipslidersand-labs/qa-workflows/compare/${base}...${ref}`,
+      "--jq",
+      ".status",
+    ],
+    (out) => out,
+    null,
+  );
 }
 
 function closeStaleIssue(result) {
-  gh(
-    `issue close ${result.trackingIssue} --repo ${result.repo} --comment "自動監査(scripts/qa-workflows-audit.mjs)により、既にreusable workflowが導入済みと確認できたためクローズする。関連: ${TRACKING_ISSUE}"`,
-  );
+  gh([
+    "issue", "close", String(result.trackingIssue), "--repo", result.repo,
+    "--comment",
+    `自動監査(scripts/qa-workflows-audit.mjs)により、既にreusable workflowが導入済みと確認できたためクローズする。関連: ${TRACKING_ISSUE}`,
+  ]);
   print(`  → closed #${result.trackingIssue} (already adopted)`);
 }
 
@@ -189,9 +204,10 @@ function createIssue(result) {
     "",
     `関連: ${TRACKING_ISSUE}`,
   ].join("\n");
-  const out = gh(
-    `issue create --repo ${result.repo} --title "qa-workflows reusable workflow (${result.lang}) 導入" --body ${JSON.stringify(body)}`,
-  );
+  const out = gh([
+    "issue", "create", "--repo", result.repo,
+    "--title", issueTitle(result.lang), "--body", body,
+  ]);
   print(`  → created ${out}`);
 }
 
@@ -205,9 +221,10 @@ async function main() {
     targets = [
       {
         name: repoFilter,
-        branch: gh(
-          `repo view ${repoFilter} --json defaultBranchRef --jq .defaultBranchRef.name`,
-        ),
+        branch: gh([
+          "repo", "view", repoFilter,
+          "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name",
+        ]),
       },
     ];
   } else {
@@ -221,15 +238,22 @@ async function main() {
   const alreadyTracked = [];
   const skippedNoCiOrLang = [];
   const unreachablePins = [];
+  const outsideMainPins = [];
   const unknownPins = [];
   const dependabotIssues = [];
+  const selfAutoMergeRepos = [];
+  // 全リポの監査(読み取り)が成功してから副作用を実行する。途中で API 失敗なら何も作らない。
+  const actions = [];
 
   for (const { name: repo, branch } of targets) {
     if (repo === "flipslidersand-labs/qa-workflows") continue; // provider repo itself
     const r = auditRepo(repo, branch);
 
     for (const p of r.pins) {
-      if (p.reachable === false) {
+      if (p.outsideMain) {
+        print(`⛔ ${repo}: pin SHA ${p.sha} main 外 (${p.status})`);
+        outsideMainPins.push({ repo, ...p });
+      } else if (p.reachable === false) {
         print(`⛔ ${repo}: pin SHA ${p.sha} 到達不能 (${p.status})`);
         unreachablePins.push({ repo, ...p });
       } else if (p.reachable === null) {
@@ -244,15 +268,25 @@ async function main() {
         ...d.missing.map((m) => `${m} 欠落`),
         ...d.stale.map((s) => `${s.role} 旧版 @${s.ref.slice(0, 7)} (${s.status})`),
         ...d.unknown.map((u) => `${u.role} @${u.ref.slice(0, 7)} 確認不能`),
+        ...d.unreachable.map((u) => `${u.role} @${u.ref.slice(0, 40)} 到達不能(404)`),
       ];
       print(`🔧 ${repo}: dependabot 自動マージ caller 要更新: ${parts.join(", ")}`);
       dependabotIssues.push({ repo, ...d });
+    }
+    if (d.applicable && d.skippedSha > 0) {
+      print(`ℹ️ ${repo}: dependabot caller の 40 桁 SHA の 404 ${d.skippedSha} 件は SHA 到達性の節で報告`);
+    }
+
+    if (r.selfAutoMerge.length > 0) {
+      const where = r.selfAutoMerge.map((h) => `${h.file}:${h.line}(${h.kind})`).join(", ");
+      print(`🔁 ${repo}: 自前 auto-merge コピー(reusable へ移行候補): ${where}`);
+      selfAutoMergeRepos.push({ repo, hits: r.selfAutoMerge });
     }
 
     if (r.adopted) {
       if (r.trackingIssue) {
         print(`✅ ${repo}: adopted, stale issue #${r.trackingIssue}`);
-        if (apply) closeStaleIssue(r);
+        if (apply) actions.push(() => closeStaleIssue(r));
         closed.push(r);
       }
       continue;
@@ -269,9 +303,11 @@ async function main() {
     }
 
     print(`🆕 ${repo}: not adopted, lang=${r.lang}, no tracking issue`);
-    if (apply) createIssue(r);
+    if (apply) actions.push(() => createIssue(r));
     needsReview.push(r);
   }
+
+  for (const act of actions) act();
 
   print("\n--- Summary ---");
   print(`stale issues closed (adopted already): ${closed.length}`);
@@ -281,14 +317,20 @@ async function main() {
   );
   print(`skipped (no CI or unknown language): ${skippedNoCiOrLang.length}`);
   print(`unreachable pinned SHAs (diverged/404): ${unreachablePins.length}`);
+  print(`pinned SHAs outside main (ahead): ${outsideMainPins.length}`);
   print(`pinned SHAs unverifiable (API error): ${unknownPins.length}`);
   print(
-    `dependabot caller needing update (旧版/triage・promoter欠落/確認不能): ${dependabotIssues.length}`,
+    `dependabot caller needing update (旧版/triage・promoter欠落/確認不能/到達不能): ${dependabotIssues.length}`,
   );
+  print(`自前 auto-merge コピーを使うリポ(レポートのみ・Issue 化しない): ${selfAutoMergeRepos.length}`);
+  for (const { repo } of selfAutoMergeRepos) print(`  - ${repo}`);
   print(
     "\n注意: このスクリプトは機械的判定のみ行う。「独自CIの方が高機能」「lint修正が大規模」等の質的判断は行わないため、" +
       "作成されたissueは着手前に必ず該当リポのCI内容を確認すること。",
   );
 }
 
-main();
+main().catch((e) => {
+  process.stderr.write(`audit failed: ${e.stderr ?? e.message}\n`);
+  process.exit(1);
+});

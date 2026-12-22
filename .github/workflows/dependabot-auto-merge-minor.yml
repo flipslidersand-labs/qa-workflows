@@ -105,7 +105,7 @@ jobs:
              elif .mergeable == "CONFLICTING" then ["skip", "conflict"]
              elif .mergeable != "MERGEABLE" then ["wait", "mergeable=\(.mergeable)"]
              elif .mergeStateStatus == "BEHIND" then ["behind", "base-behind(strict)"]
-             else ["merge", "all-green age \($age)h"] end) + [$has_red, $has_behind]
+             else ["merge", "all-green age \($age)h"] end) + [$has_red, $has_behind, (.author.login // "-"), (.headRefOid // "-")]
           | @tsv
           JQ
           # GATE_JQ_END
@@ -122,19 +122,46 @@ jobs:
           for spec in "patch:0" "minor:24"; do
             kind="${spec%%:*}"
             wait_h="${spec##*:}"
-            for n in $(gh pr list --repo "$repo" --state open --label "dependabot/${kind}-pending" \
-                         --json number --jq '.[].number'); do
+            # 変数に受けて gh の失敗を set -e で検出する（for の $(...) 内の失敗は握りつぶされる）
+            prs=$(gh pr list --repo "$repo" --state open --label "dependabot/${kind}-pending" \
+                    --json number --jq '.[].number')
+            for n in $prs; do
               res=$(GATE_NOW="$now" GATE_WAIT="$wait_h" gh pr view "$n" --repo "$repo" \
-                      --json number,createdAt,labels,mergeable,mergeStateStatus,statusCheckRollup --jq "$GATE_JQ")
-              IFS=$'\t' read -r decision reason has_red has_behind <<<"$res"
-              echo "PR #$n [$kind] decision=$decision ($reason)"
+                      --json number,createdAt,labels,mergeable,mergeStateStatus,statusCheckRollup,author,headRefOid --jq "$GATE_JQ")
+              IFS=$'\t' read -r decision reason has_red has_behind author head_sha <<<"$res"
+              echo "PR #$n [$kind] decision=$decision ($reason) author=$author"
+              # ラベルだけで対象を選ばない: 作成者が dependabot の PR 以外は昇格しない
+              if [ "$decision" = merge ]; then
+                case "$author" in
+                  app/dependabot|dependabot|dependabot\[bot\]) ;;
+                  *) echo "::warning::PR #$n は dependabot の PR ではない(author=$author)。マージしない"
+                     continue ;;
+                esac
+                if [ -z "$head_sha" ] || [ "$head_sha" = "-" ]; then
+                  echo "::warning::PR #$n の headRefOid が取れない。マージしない"
+                  continue
+                fi
+                # 後から足された commit も見る: 全 commit の作者が dependabot のときだけマージする。
+                # 出力は dependabot 以外の作者(ログイン不明は "-")のカンマ区切り。空なら全員 dependabot。
+                # commit が 0 件なら "no-commits"。取得失敗は set -e で step が赤になる。
+                foreign=$(gh pr view "$n" --repo "$repo" --json commits --jq '
+                  if (.commits | length) == 0 then "no-commits"
+                  else [.commits[] | (if ((.authors // []) | length) == 0 then ["-"] else [.authors[] | (.login // "-")] end)[]
+                        | select(. != "dependabot[bot]" and . != "app/dependabot" and . != "dependabot")]
+                       | unique | join(",") end')
+                if [ -n "$foreign" ]; then
+                  echo "::warning::PR #$n に dependabot 以外の作者の commit がある(${foreign})。マージしない"
+                  continue
+                fi
+              fi
               if [ "$dry" = true ]; then
                 continue
               fi
               case "$decision" in
                 merge)
                   # --auto は使わない。ここで緑を確認済み（失敗しても次回の毎時で再判定）
-                  if gh pr merge "$n" --repo "$repo" --squash; then
+                  # --match-head-commit: 判定後に push されていたらマージしない
+                  if gh pr merge "$n" --repo "$repo" --squash --match-head-commit "$head_sha"; then
                     gh pr edit "$n" --repo "$repo" \
                       --remove-label "dependabot/${kind}-pending" \
                       --add-label "dependabot/${kind}-promoted" || true # allow-true: マージ済み後のラベル付与失敗は致命でない(次回の毎時で再判定)
