@@ -39,13 +39,4 @@ runs:
         COV_ACTION_PATH: ${{ github.action_path }}
       with:
         script: |
-          const lib = require(process.env.COV_ACTION_PATH + '/lib.js');
-          const body = lib.buildBody({
-            language: process.env.COV_LANGUAGE,
-            pct: process.env.COV_PCT,
-            threshold: process.env.COV_THRESHOLD,
-            workingDirectory: process.env.COV_WORKING_DIRECTORY,
-            error: process.env.COV_ERROR,
-          });
-          const marker = lib.markerFor(process.env.COV_LANGUAGE, process.env.COV_WORKING_DIRECTORY);
-          await lib.upsert({ github, context, body, marker });
+          await require(process.env.COV_ACTION_PATH + '/lib.js').main({ github, context });

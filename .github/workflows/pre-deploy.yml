@@ -82,7 +82,7 @@ jobs:
           AUDIT_TYPE: ${{ inputs.audit-type }}
         run: |
           case "$AUDIT_TYPE" in
-            none|trivy|pip-audit|npm-audit) ;;
+            trivy|pip-audit|npm-audit) ;;
             *)
               echo "::error::audit-type が不正です: '$AUDIT_TYPE' (trivy|pip-audit|npm-audit|none のいずれか)"
               exit 1
@@ -100,6 +100,12 @@ jobs:
           exit-code: ${{ inputs.fail-on-vuln && '1' || '0' }}
           severity: HIGH,CRITICAL
           format: table
+
+      # pip のキャッシュを job ごとの一時領域(RUNNER_TEMP)に分ける。共有の ~/.cache/pip だと、
+      # 別 job が置いた wheel を後続 job が使いうる (#255)
+      - name: Isolate PIP_CACHE_DIR per job
+        if: inputs.audit-type == 'pip-audit'
+        run: echo "PIP_CACHE_DIR=$RUNNER_TEMP/pip-cache" >> "$GITHUB_ENV"
 
       - name: pip-audit
         if: inputs.audit-type == 'pip-audit'

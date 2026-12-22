@@ -41,7 +41,7 @@ jobs:
 
 | input | 既定 | 説明 |
 |---|---|---|
-| `go-version` | `1.23` | Go バージョン |
+| `go-version` | `""` | Go バージョン。空なら `working-directory` の `go.mod` から読む |
 | `coverage-threshold` | `60` | 最低カバレッジ（%）。vet/build/test 全パッケージ総計で gate |
 | `test-flags` | `-race -timeout 60s` | go test フラグ。空白区切りで分割される。引用符は解釈されない |
 | `working-directory` | `.` | 実行ディレクトリ |
@@ -102,7 +102,7 @@ fmt + clippy + test（`run-coverage` で cargo-llvm-cov による coverage gate�
 | `run-coverage` | `true` | `cargo-llvm-cov` で計測・gate（false なら `cargo test` のみ） |
 
 eBPF / Wasm component 等の特殊ビルドは `test-args` で対象から外し、専用 job で別途担保する。
-self-hosted（linux-general）では `~/.cargo/bin` の権限エラーを避けるため `runner: ubuntu-latest` を指定する場合がある。
+`CARGO_HOME` と `RUSTUP_HOME` は job ごとの `RUNNER_TEMP` に分けるため、self-hosted でも `~/.cargo/bin` の権限エラーは起きない。`runner: ubuntu-latest` に逃がす必要は無い。
 
 ### node-test
 
@@ -178,10 +178,26 @@ caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff
 
 #### pre-commit と言語別 lint の役割分担・移行（#94）
 
-- **役割分担**: 全ファイルの合否判定の正本は `pre-commit`。`reviewdog-*` は PR の差分への行コメント用で、合否の正本にしない（`fail-on-error` の既定も `false`）。
-- **reviewdog-python の ruff**: 現状は `pip install "ruff==0.17.8"` で版を固定しており、`.pre-commit-config.yaml` の rev は読まない。差分コメント用で、合否は `pre-commit` と `python-test` が決めるため。版を rev に揃えるかは別 Issue で扱う（input・既定値は変えない）。
-- **移行期間の二重実行**: caller が `pre-commit` を導入しても、`python-test` の ruff と `reviewdog-python` は止めず、二重実行を許容する。期限は、caller が `pre-commit` を必須チェックにして、`pre-commit` が通る状態で 1 回以上マージできた時点まで。
-- **削除の条件**: 上の期限後に、caller で `pre-commit` の hook が ruff を含み、`python-test` の ruff と結果が食い違わないことを確認できたら、caller 側で重複する lint の呼び出し（差分コメントが不要な `reviewdog-*`）を外してよい。差分コメントが要るなら残す。`python-test` 内の ruff は rev を読むので版は揃っており、削除対象にしない。
+**役割分担**（Python の ruff の例）:
+
+| job | 役割 | 合否への関与 | ruff の版の決まり方 |
+|---|---|---|---|
+| `pre-commit` | Lint の正本。全ファイルを `.pre-commit-config.yaml` のフックで検査する | 決める（必須チェックにする） | caller の `rev`（`pre-commit` が直接使う） |
+| `python-test` の `run-lint` | 移行期間は残す。移行後に caller が `run-lint: false` にできる（下記）。pytest・型検査は残る | 移行期間は決める。移行後は `pre-commit` に任せる | `ruff-version` 入力 > caller の `rev` > 既定版 `0.17.8` |
+| `reviewdog-python` | PR の差分へのインラインコメント用 | 決めない（`fail-on-error` の既定は `false`） | caller の `rev` > 既定版 `0.17.8`（#168）。入力は無い |
+
+`reviewdog-python` は caller の `.pre-commit-config.yaml`（リポ直下。`working-directory` 入力ではなく `GITHUB_WORKSPACE` 直下を見る。`python-test` と同じ）の ruff-pre-commit `rev` を読んで ruff を入れる。ファイルが無い・ruff-pre-commit が無い・`rev` が無いときは既定版 `0.17.8`。抜き出しロジックは `python-test` と同じで、`bash tests/ruff-rev/run.sh` が両 workflow を検証する。
+
+**移行手順**（caller が `pre-commit` を導入し、`python-test` の ruff を外すまで）:
+
+1. caller に `.pre-commit-config.yaml` を置き、ruff-pre-commit の hook（`ruff` と `ruff-format`）を入れる。`rev` が ruff の版の正本になる。
+2. caller の CI に `pre-commit` job（この reusable）を足す。この間、`python-test` の ruff と `reviewdog-python` は止めず、二重実行を許容する。
+3. `pre-commit` を必須チェックにし、通る状態で 1 回以上マージする。これが二重実行の期限。
+4. `pre-commit` の ruff hook と `python-test` の ruff の結果が食い違わないことを確認する（版は同じ `rev` から決まるので、食い違うなら設定の差。`pyproject.toml` の ruff 設定と hook の `args` を見比べる）。
+5. caller の `python-test` 呼び出しに `run-lint: false` を渡す。`run-tests`（pytest）と `type-check` は変わらず動く。`ruff-version` を渡していたなら不要になるので外す。
+6. `reviewdog-python` は、差分コメントが要る間は残す。不要なら caller の job を外す（外しても合否は変わらない）。
+
+戻し方: 手順 5 の `run-lint: false` を消せば `python-test` の ruff が戻る。`pre-commit` job が不要になったら必須チェックから外してから job を消す。
 
 ### gitleaks
 
@@ -241,7 +257,8 @@ Docker build + 脆弱性スキャン + migration dry-run。
 ### smoke-test
 
 デプロイ後のヘルスチェック。失敗時は output `rollback=true` でロールバックをトリガーできる。
-output: `rollback`（true/false）、`status-code`。単体検証用に `workflow_dispatch` でも起動できる。
+`rollback` は health 失敗・extra-checks 失敗に加え、cancelled と「extra-checks 指定時に extra が実行されなかった場合」も true になる。
+output: `rollback`（true/false）、`status-code`。
 
 | input | 既定 | 説明 |
 |---|---|---|
@@ -260,7 +277,7 @@ output: `rollback`（true/false）、`status-code`。単体検証用に `workflo
 |---|---|---|
 | `app-dir` | `.` | アプリのディレクトリ |
 | `base-url` | `http://app:5173` | テスト対象 URL |
-| `node-version` | `20` | Node バージョン |
+| `node-version` | `20` | 未使用・非推奨（Docker で動くため参照しない。互換のため入力だけ残す） |
 
 secret: `APP_ENV`（任意）。
 
@@ -281,13 +298,16 @@ secret: `QA_PLATFORM_TOKEN`（**必須**）。
 
 ### dependabot-auto-merge / dependabot-auto-merge-minor
 
-triage（patch は即マージ、minor は待機ラベル、major・security は手動）と、待機ラベル付き minor の 24h 後昇格（cron）。
+triage（ラベルを付けるだけ。patch は `patch-pending`、minor は `minor-pending`、major・security は手動）と、
+待機ラベル付き PR の昇格（cron）。マージは昇格側（`dependabot-auto-merge-minor`）が担い、
+待機は patch 0h・minor 24h、条件は全チェック成功かつ MERGEABLE で、`--squash` で直接マージする。
+triage だけを入れた caller では何もマージされないので、両方を入れる。
 caller は `contents: write` と `pull-requests: write` を宣言する。詳細は README。
 
 | workflow | input | secret |
 |---|---|---|
 | `dependabot-auto-merge` | `runner`(`""`) | `alert-token`（任意。**未指定だと security 更新も自動処理される**。Dependabot secrets に登録） |
-| `dependabot-auto-merge-minor` | `runner`(`""`) | なし |
+| `dependabot-auto-merge-minor` | `runner`(`""`)、`dry-run`(`false`。`true` ならマージ・ラベル変更をせず各 PR の判定だけをログに出す。導入前の確認用) | なし |
 
 ### pre-commit フックの版の周期更新(reusable なし)
 
@@ -351,12 +371,18 @@ caller は `contents: read` を宣言し、`pull_request` の types に `edited`
 | zizmor | `.github/workflows/lint.yml`(`ZIZMOR_VERSION`) | 1.31.1 | https://pypi.org/project/zizmor/ |
 | jq | `.github/workflows/lint.yml`(`JQ_VERSION`) | 1.7.1 | https://github.com/jqlang/jq/releases |
 | gitleaks | `.github/workflows/gitleaks.yml`(`gitleaks-version` 入力の既定値) | 8.30.1 | https://github.com/gitleaks/gitleaks/releases |
-| ruff(reviewdog-python) | `.github/workflows/reviewdog-python.yml`(Install ruff の `ruff==`) | 0.17.8 | https://pypi.org/project/ruff/ |
-| ruff(python-test の fallback) | `.github/workflows/python-test.yml`(`RUFF_SPEC`。入力も rev も無いときだけ使う) | 0.17.8 | 同上。reviewdog-python と同じ版に揃える |
+| ruff(reviewdog-python の fallback) | `.github/workflows/reviewdog-python.yml`(`RUFF_SPEC`。rev が無いときだけ使う) | 0.17.8 | https://pypi.org/project/ruff/ |
+| reviewdog(reviewdog-python) | `.github/workflows/reviewdog-python.yml`(reviewdog/action-setup の `reviewdog_version`) | v0.21.3 | https://github.com/reviewdog/reviewdog/releases |
+| ruff(python-test の fallback) | `.github/workflows/python-test.yml`(`RUFF_SPEC`。入力も rev も無いときだけ使う) | 0.17.8 | 同上。reviewdog-python の fallback と同じ版に揃える(`bash tests/ruff-rev/run.sh` が一致を検査する) |
 | pytest | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 9.2.0 | https://pypi.org/project/pytest/ |
 | pytest-cov | `.github/workflows/reusable-smoke-self.yml`(`install-command`) | 7.1.0 | https://pypi.org/project/pytest-cov/ |
+| pyright(lint.yml 自身のテスト用) | `.github/workflows/lint.yml`(`PYRIGHT_VERSION`) | 1.1.414 | https://pypi.org/project/pyright/ |
+| pre-commit | `.github/workflows/pre-commit.yml`(Install pre-commit の `pre-commit==`。lint.yml は同じ版をここから読む) | 4.7.0 | https://pypi.org/project/pre-commit/ |
+| pip-audit | `.github/workflows/pre-deploy.yml`(`pip-audit==`) | 2.10.1 | https://pypi.org/project/pip-audit/ |
+| pyyaml(dep-policy) | `.github/workflows/dep-policy.yml`(`pyyaml==`) | 6.0.5 | https://pypi.org/project/PyYAML/ |
+| pyyaml(lint.yml) | `.github/workflows/lint.yml`(`pyyaml==`。2 か所) | 6.0.5 | 同上。dep-policy と同じ版に揃える |
 
-pyright・mypy は reusable の入力(`type-check-version`)、ruff は入力 `ruff-version` や caller の rev で caller が版を渡す。上の ruff は、それらが無いときの既定版だけを指す。
+lint.yml の pyright は、このリポ自身のテストのために固定したもので、caller には影響しない。caller の型検査では、pyright・mypy は reusable の入力(`type-check-version`)、ruff は入力 `ruff-version` や caller の rev で caller が版を渡す。上の ruff は、それらが無いときの既定版だけを指す。
 
 ## caller 早見表
 

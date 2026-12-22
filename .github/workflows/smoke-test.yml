@@ -1,7 +1,6 @@
 name: Smoke Test (Reusable)
 
 on:
-  # inputs は下の workflow_dispatch と同一に保つ（tests/smoke-inputs/run.sh が検査する）。
   workflow_call:
     inputs:
       service-url:
@@ -42,42 +41,6 @@ on:
       status-code:
         description: 最後に確認した HTTP ステータスコード
         value: ${{ jobs.smoke.outputs.status_code }}
-
-  # このリポ単体で動作確認するための手動実行（#40）。
-  # inputs は workflow_call と同一に保つこと。Actions は inputs の共有(anchor・参照)ができず、
-  # dispatch の UI 用に宣言が必須なため二重定義が残る。ずれは tests/smoke-inputs/run.sh (lint.yml) が検出する (#89)。
-  workflow_dispatch:
-    inputs:
-      service-url:
-        description: "ヘルスチェック対象のベース URL（例: https://api.example.com）"
-        type: string
-        required: true
-      health-path:
-        description: ヘルスチェック エンドポイント
-        type: string
-        default: "/health"
-      timeout:
-        description: タイムアウト（秒）— この時間内に 200 が返らなければ失敗
-        type: number
-        default: 60
-      retry-interval:
-        description: リトライ間隔（秒）
-        type: number
-        default: 5
-      expected-status:
-        description: 期待する HTTP ステータスコード
-        type: number
-        default: 200
-      extra-checks:
-        description: 追加チェック URL（改行区切り PATH:EXPECTED_STATUS）
-        type: string
-        default: ""
-      timeout-minutes:
-        description: >-
-          job の最大実行時間（分）。超過すると job をキャンセルする
-          （caller は通常渡さない）
-        type: number
-        default: 10
 
 jobs:
   smoke:
@@ -149,10 +112,12 @@ jobs:
           BASE_URL: ${{ inputs.service-url }}
           CHECKS: ${{ inputs.extra-checks }}
         run: |
+          # BEGIN smoke-extra-loop
           failed=0
           while IFS= read -r line; do
             [ -z "$line" ] && continue
-            path="${line%%:*}"
+            # 期待値は最後の ':' の後。path はそれより前(クエリに ':' を含んでもよい)
+            path="${line%:*}"
             expected="${line##*:}"
             url="${BASE_URL}${path}"
             if ! status=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "$url" 2>/dev/null); then
@@ -170,6 +135,7 @@ jobs:
             echo "::error::${failed} extra endpoint(s) failed"
             exit 1
           fi
+          # END smoke-extra-loop
 
       # rollback の決定 (#89)。health 失敗(check)・extra-checks 失敗・cancelled で true。
       # outcome を見るので、どちらの step の失敗かを区別できる。
@@ -179,6 +145,7 @@ jobs:
         env:
           CHECK_OUTCOME: ${{ steps.check.outcome }}
           EXTRA_OUTCOME: ${{ steps.extra.outcome }}
+          EXTRA_CHECKS: ${{ inputs.extra-checks }}
         run: |
           # BEGIN smoke-rollback-decide
           rollback=false
@@ -187,6 +154,8 @@ jobs:
             *failure* | *cancelled*) need=1 ;;
             *) need=0 ;;
           esac
+          # extra-checks 指定時に extra が実行されなかった(skipped)場合も true: 検査が行われていない
+          if [ -n "$EXTRA_CHECKS" ] && [ "$EXTRA_OUTCOME" = skipped ]; then need=1; fi
           if [ "$need" = 1 ]; then
             rollback=true
             echo "::error::Smoke test failed — rollback required"

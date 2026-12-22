@@ -25,6 +25,9 @@ done
 need pre-commit.yml 'PRE_COMMIT_HOME=\$RUNNER_TEMP/' 'PRE_COMMIT_HOME の RUNNER_TEMP 分離'
 need pre-commit.yml 'PIP_CACHE_DIR=\$RUNNER_TEMP/' 'PIP_CACHE_DIR の RUNNER_TEMP 分離'
 need python-test.yml 'PIP_CACHE_DIR=\$RUNNER_TEMP/' 'PIP_CACHE_DIR の RUNNER_TEMP 分離'
+for f in dep-policy.yml pre-deploy.yml reviewdog-python.yml; do
+  need "$f" 'PIP_CACHE_DIR=\$RUNNER_TEMP/' 'PIP_CACHE_DIR の RUNNER_TEMP 分離'
+done
 for f in go-test.yml reviewdog-go.yml; do
   need "$f" 'GOCACHE=\$RUNNER_TEMP/' 'GOCACHE の RUNNER_TEMP 分離'
   need "$f" 'GOMODCACHE=\$RUNNER_TEMP/' 'GOMODCACHE の RUNNER_TEMP 分離'
@@ -44,6 +47,9 @@ before() { # file isolate-pattern setup-pattern
 before reviewdog-rust.yml 'Isolate CARGO_HOME' 'dtolnay/rust-toolchain@'
 before pre-commit.yml 'Isolate PRE_COMMIT_HOME' 'actions/setup-python@'
 before python-test.yml 'Isolate PIP_CACHE_DIR' 'actions/setup-python@'
+for f in dep-policy.yml pre-deploy.yml reviewdog-python.yml; do
+  before "$f" 'Isolate PIP_CACHE_DIR' '^ +(run: +)?(python -m )?pip install'
+done
 before go-test.yml 'Isolate GOCACHE' 'actions/setup-go@'
 before reviewdog-go.yml 'Isolate GOCACHE' 'actions/setup-go@'
 

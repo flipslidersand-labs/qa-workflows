@@ -42,16 +42,50 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # pip のキャッシュを job ごとの一時領域(RUNNER_TEMP)に分ける。共有の ~/.cache/pip だと、
+      # 別 job が置いた wheel を後続 job が使いうる (#255)
+      - name: Isolate PIP_CACHE_DIR per job
+        run: echo "PIP_CACHE_DIR=$RUNNER_TEMP/pip-cache" >> "$GITHUB_ENV"
+
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Install ruff
-        run: pip install "ruff==0.17.8" --quiet
+        run: |
+          # 版は caller の .pre-commit-config.yaml の ruff-pre-commit rev に揃える。無ければ固定の既定版 (#168。python-test.yml と同じ抜き出し)
+          RUFF_VER=""
+          if [ -f "$GITHUB_WORKSPACE/.pre-commit-config.yaml" ]; then
+            # BEGIN ruff-rev-extract (tests/ruff-rev/run.sh がこの区間を抜き出して検証する)
+            RUFF_VER="$(python3 - "$GITHUB_WORKSPACE/.pre-commit-config.yaml" <<'PY'
+          import re, sys
+          in_ruff = False
+          for line in open(sys.argv[1], encoding="utf-8"):
+              m = re.match(r"\s*-?\s*repo:\s*(\S+)", line)
+              if m:
+                  in_ruff = "ruff-pre-commit" in m.group(1)
+                  continue
+              m = re.match(r"\s*rev:\s*['\"]?([^'\"\s#]+)", line)
+              if m and in_ruff:
+                  print(m.group(1).lstrip("v"))
+                  break
+          PY
+            )"
+            # END ruff-rev-extract
+            [ -n "$RUFF_VER" ] && echo "ruff ${RUFF_VER} (.pre-commit-config.yaml の rev から)"
+          fi
+          # rev が無いときの既定。python-test.yml の RUFF_SPEC と同じ版(手で揃える。docs の固定版の表を参照)
+          RUFF_SPEC="ruff==0.17.8"
+          if [ -n "$RUFF_VER" ]; then
+            RUFF_SPEC="ruff==${RUFF_VER}"
+          fi
+          pip install "$RUFF_SPEC" --quiet
 
       - uses: reviewdog/action-setup@d8a7baabd7f3e8544ee4dbde3ee41d0011c3a93f # v1
         with:
-          reviewdog_version: latest
+          # latest だと毎回 GitHub API に最新タグを問い合わせ、通信失敗で落ちるため固定する。
+          # 版の管理は docs/reusable-workflows.md の固定版の表
+          reviewdog_version: v0.21.3
 
       # reviewdog/action-ruff は存在しない（#774 実装時の誤り）。ruff は
       # reviewdog 連携用の rdjson 出力形式をネイティブサポートしているため、

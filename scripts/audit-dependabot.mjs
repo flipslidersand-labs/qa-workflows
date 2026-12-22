@@ -27,10 +27,11 @@ export function extractDependabotUses(content) {
  * qa-workflows の reusable を1つも使わないリポ(独自実装のもの等)は対象外。
  * fetchBaseStatus(ref) -> BASE_COMMIT...ref の compare status | null(404) | throw。
  * 戻り値: { applicable, missing: ['triage'|'promoter'], stale: [{role,ref,status}],
- *          unknown: [{role,ref}], unreachable: [{role,ref}](404), ok }
+ *          unknown: [{role,ref}], unreachable: [{role,ref}](404・40 桁 SHA 以外),
+ *          skippedSha: 404 の 40 桁 SHA の件数(audit-sha-reach が報告するので一覧から除外), ok }
  */
 export function judgeDependabotCaller({ uses }, fetchBaseStatus) {
-  const res = { applicable: false, missing: [], stale: [], unknown: [], unreachable: [], ok: true };
+  const res = { applicable: false, missing: [], stale: [], unknown: [], unreachable: [], skippedSha: 0, ok: true };
   if (uses.length === 0) return res; // qa-workflows の caller でない(未使用/独自実装)
   res.applicable = true;
   for (const role of ["triage", "promoter"]) {
@@ -46,7 +47,9 @@ export function judgeDependabotCaller({ uses }, fetchBaseStatus) {
       continue;
     }
     if (status === null || status === undefined) {
-      res.unreachable.push({ role, ref }); // 404
+      // 40 桁 SHA の 404 は audit-sha-reach が報告するので二重に出さない(#244)。件数だけ残す。
+      if (/^[0-9a-f]{40}$/.test(ref)) res.skippedSha++;
+      else res.unreachable.push({ role, ref }); // 404
       continue;
     }
     if (status === "ahead" || status === "identical") continue;

@@ -39,14 +39,16 @@ def _read_node_versions(repo_root: Path) -> dict[str, set[str]]:
             continue
         try:
             data = json.loads(pkg.read_text())
-        except json.JSONDecodeError:
-            continue
+        except json.JSONDecodeError as e:
+            # 黙って飛ばすと他が基準を満たせば no drift になる。異常終了(2)にする
+            raise ValueError(f"invalid JSON in {pkg}: {e}") from e
         for section in ("devDependencies", "dependencies"):
             for name, ver in data.get(section, {}).items():
-                # strip semver range prefix (^, ~, >=, v). 上限・除外 (<, <=, !=) は
-                # 基準値と一致扱いにしないため、そのまま残す
+                # strip semver range prefix (^, ~, >=, v). 上限・除外・基準値を含まない
+                # 下限 (<, <=, !=, >) は基準値と一致扱いにしないため、そのまま残す
                 ver = ver.strip()
-                cleaned = ver if ver.startswith(("<", "!")) else re.sub(r"^[\^~>=v]+", "", ver)
+                keep = ver.startswith(("<", "!")) or (ver.startswith(">") and not ver.startswith(">="))
+                cleaned = ver if keep else re.sub(r"^[\^~>=v]+", "", ver)
                 versions.setdefault(name, set()).add(cleaned)
     return versions
 
@@ -63,12 +65,16 @@ def _read_python_versions(repo_root: Path) -> dict[str, set[str]]:
     for opt_list in proj.get("optional-dependencies", {}).values():
         all_deps.extend(opt_list)
     for dep in all_deps:
-        m = re.match(r"\s*([\w.\-]+)\s*(?:\[[^\]]*\])?\s*([><=!~^]+)\s*([\d.]+)", dep)
+        m = re.match(r"\s*([\w.\-]+)\s*(?:\[[^\]]*\])?\s*([><=!~^]+)\s*(.*)$", dep)
         if m:
-            op, ver = m.group(2), m.group(3)
-            # 上限・除外 (<, <=, !=) は基準値と一致扱いにしない
-            if op.startswith(("<", "!")):
-                ver = op + ver
+            op, rest = m.group(2), m.group(3).strip()
+            simple = re.fullmatch(r"([\d.]+)\s*(?:;.*)?", rest)
+            if simple and (op == ">=" or not op.startswith(("<", "!", ">"))):
+                ver = simple.group(1)
+            else:
+                # 上限・除外 (<, <=, !=)・> ・pre-release/local 接尾辞・複合指定 (,) は
+                # 基準値と一致扱いにしないため、全体を残す
+                ver = op + rest
             versions.setdefault(m.group(1), set()).add(ver)
     return versions
 
@@ -193,6 +199,28 @@ def check(repo_root: Path, policy_dir: Path) -> int:
             print(f"    expires: {expires_raw}{marker}")
         if issue:
             print(f"    issue: {issue}")
+
+    # profile の tools に無い名前の override も expires を検査する(打ち間違い・profile から外れた tool)
+    for tool, override in overrides.items():
+        if tool in baseline_tools or not isinstance(override, dict):
+            continue
+        expires_raw = override.get("expires")
+        print(f"  {tool:<20} override not in profile tools (unused)")
+        if not expires_raw:
+            continue
+        try:
+            exp_date = date.fromisoformat(str(expires_raw))
+        except ValueError:
+            print(
+                f"error: {tool}: invalid expires '{expires_raw}' (YYYY-MM-DD)",
+                file=sys.stderr,
+            )
+            return 2
+        if today > exp_date:
+            expired_count += 1
+            print(f"    expires: {expires_raw} ← EXPIRED")
+        else:
+            print(f"    expires: {expires_raw}")
 
     print()
     if drift_count == 0 and expired_count == 0:
