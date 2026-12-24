@@ -7,6 +7,11 @@ No version tags exist yet; entries are grouped under Unreleased by merge date (U
 
 ## [Unreleased]
 
+### 2026-12-24
+
+#### Added
+- `gitleaks`: 実行 runner を選ぶ runner input を足す(未指定なら従来どおり vars.GATE_RUNNER) (#320)
+
 ### 2026-12-19
 
 #### Added

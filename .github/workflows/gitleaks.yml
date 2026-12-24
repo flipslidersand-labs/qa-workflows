@@ -32,11 +32,17 @@ on:
           （caller は通常渡さない）
         type: number
         default: 15
+      runner:
+        description: >-
+          実行 runner。未指定なら vars.GATE_RUNNER を使う
+          （caller は通常渡さない）
+        type: string
+        default: ""
 
 jobs:
   gitleaks:
     name: Secrets Scan (gitleaks)
-    runs-on: ${{ vars.GATE_RUNNER }}
+    runs-on: ${{ inputs.runner != '' && inputs.runner || vars.GATE_RUNNER }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v7
