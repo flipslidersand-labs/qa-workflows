@@ -112,6 +112,7 @@ jobs:
           IS_SECURITY: ${{ steps.security.outputs.is-security }}
           UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
           NEW_VERSION: ${{ steps.metadata.outputs.new-version }}
+          DEP_GROUP: ${{ steps.metadata.outputs.dependency-group }}
           # 依存ごとの updateType と newVersion を、同じ順のカンマ区切りで渡す(#322)。
           # update-type は PR 内の最大、new-version は先頭の依存の値なので、グループの PR では足りない。
           # runner に jq が無いため、式で取り出して下の bash で突き合わせる。
@@ -132,14 +133,21 @@ jobs:
               zerox_minor=true
             else
               for i in "${!dep_types[@]}"; do
-                [ "${dep_types[$i]}" = "version-update:semver-minor" ] || continue
+                # 種別が空の依存(版から計算できなかったもの)も minor と同じに見る
+                case "${dep_types[$i]}" in
+                  version-update:semver-minor | "") ;;
+                  *) continue ;;
+                esac
                 case "${dep_versions[$i]}" in
                   "" | 0.* | v0.*) zerox_minor=true ;;
                 esac
               done
             fi
+          elif [ -n "${DEP_GROUP:-}" ]; then
+            # グループの PR なのに依存ごとの値が無い。先頭の版だけでは判定できないので手動に回す
+            zerox_minor=true
           else
-            # 依存ごとの値が無いときは、これまでどおり先頭の版で判定する
+            # 単独の PR で依存ごとの値が無いときは、これまでどおり先頭の版で判定する
             case "${NEW_VERSION:-}" in 0.* | v0.*) zerox_minor=true ;; esac
           fi
           case "$UPDATE_TYPE" in

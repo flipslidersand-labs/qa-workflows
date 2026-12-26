@@ -30,12 +30,12 @@ P=version-update:semver-patch
 J=version-update:semver-major
 fail=0
 
-# check <名前> <期待ラベル(dependabot/ を除く。空白区切り。無しは "")> <security> <update-type> <new-version> <DEP_TYPES> <DEP_VERSIONS>
+# check <名前> <期待ラベル(dependabot/ を除く。空白区切り。無しは "")> <security> <update-type> <new-version> <DEP_TYPES> <DEP_VERSIONS> [DEP_GROUP]
 check() {
   local name="$1" expect="$2" got
   # 本番の既定シェル(bash -e)と同じ条件で回す
   got="$(PATH="$stub:$PATH" PR_URL="https://example.invalid/pr/1" IS_SECURITY="$3" UPDATE_TYPE="$4" \
-    NEW_VERSION="$5" DEP_TYPES="$6" DEP_VERSIONS="$7" bash -e -c "$LABEL_SH")"
+    NEW_VERSION="$5" DEP_TYPES="$6" DEP_VERSIONS="$7" DEP_GROUP="${8:-}" bash -e -c "$LABEL_SH")"
   if [ "$got" = "$expect" ]; then
     printf 'ok   %-58s %s\n' "$name" "${got:-(ラベルなし)}"
   else
@@ -70,7 +70,16 @@ check "グループ minor: 末尾の minor の版が空"    major         false 
 check "グループ minor: 件数が合わない"           major         false "$M" 1.48.0 "$M,$M,$M"    1.48.0,1.49.0
 check "グループ major を含む"                    major         false "$J" 1.48.0 "$M,$J"       1.48.0,2.0.0
 
-# --- 依存ごとの値が無いとき（これまでの判定に落ちる）---
+# 種別が空の依存（版から計算できなかったもの）は minor と同じに見る
+check "グループ minor: 種別が空で版が 0.x"       major         false "$M" 0.15.0 ",$M"         0.15.0,1.48.0
+check "グループ minor: 種別が空で版が 1.x"       minor-pending false "$M" 1.48.0 ",$M"         1.2.0,1.48.0
+
+# --- グループの PR なのに依存ごとの値が無い（先頭の版では判定できないので手動）---
+check "グループ・値なし: minor + 先頭 1.x → major" major       false "$M" 1.5.0 "" "" minor-and-patch
+check "グループ・値なし: patch は patch"         patch-pending false "$P" 1.5.1 "" "" minor-and-patch
+check "グループ・値なし: major"                  major         false "$J" 2.0.0 "" "" minor-and-patch
+
+# --- 単独の PR で依存ごとの値が無いとき（これまでの判定に落ちる）---
 check "値なし: minor + 先頭 0.x → major"         major         false "$M" 0.5.0 "" ""
 check "値なし: minor + 先頭 1.x"                 minor-pending false "$M" 1.5.0 "" ""
 check "値なし: patch"                            patch-pending false "$P" 0.5.1 "" ""
