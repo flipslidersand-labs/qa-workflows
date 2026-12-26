@@ -2,6 +2,16 @@
 
 Release type: `workflow`
 
+## Status / 現状
+
+- Updated: 2026-12-26
+- Stage: Provides 22 shared reusable GitHub Actions workflows, with fixes and improvements ongoing. The latest change (Dec 24) lets callers choose the runner for gitleaks. No version tags yet.
+- Next: Review and merge PR #323, which fixes how grouped Dependabot updates are sorted (#322). Then update the stale-pr docs (#318).
+
+- 更新日: 2026-12-26
+- 段階: 共通の GitHub Actions workflow を 22 本提供し、直しと改良を続けている。直近は 12/24 に、gitleaks を動かす runner を選べるようにした。版のタグはまだ無い。
+- 次にやること: PR #323(Dependabot の更新の振り分け間違い #322 を直す)を確認してマージする。次に stale-pr の説明の直し #318。
+
 ## English
 
 ### Overview
