@@ -71,6 +71,17 @@ check "実行中 + BEHIND → wait"                       wait   0 "$(mk BEHIND 
 check "緑 + BEHIND でも待機時間未満 → wait"          wait   24 "{\"createdAt\":\"2029-12-31T12:00:00Z\",\"labels\":[],\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"BEHIND\",\"statusCheckRollup\":[$ok]}"
 check "conflict + BEHIND → skip"                     skip   0 "{\"createdAt\":\"2029-12-01T00:00:00Z\",\"labels\":[],\"mergeable\":\"CONFLICTING\",\"mergeStateStatus\":\"DIRTY\",\"statusCheckRollup\":[$ok]}"
 
+# 手動に回すラベル(#325): 待機ラベルが残っていても、major / security-review 付きはマージしない
+lb() { echo "{\"createdAt\":\"2029-12-01T00:00:00Z\",\"labels\":$1,\"mergeable\":\"MERGEABLE\",\"mergeStateStatus\":\"${3:-CLEAN}\",\"statusCheckRollup\":$2}"; }
+pend='{"name":"dependabot/minor-pending"}'
+check "緑 + minor-pending だけ → merge"              merge  24 "$(lb "[$pend]" "[$ok]")"
+check "緑 + minor-pending + major → manual"          manual 24 "$(lb "[$pend,{\"name\":\"dependabot/major\"}]" "[$ok]")"
+check "緑 + patch-pending + major → manual"          manual 0  "$(lb "[{\"name\":\"dependabot/patch-pending\"},{\"name\":\"dependabot/major\"}]" "[$ok]")"
+check "緑 + minor-pending + security-review → manual" manual 24 "$(lb "[$pend,{\"name\":\"dependabot/security-review\"}]" "[$ok]")"
+check "赤 + major → manual(赤より先に手動)"          manual 0  "$(lb "[$pend,{\"name\":\"dependabot/major\"}]" "[$ng]")"
+check "緑 + BEHIND + major → manual"                 manual 0  "$(lb "[$pend,{\"name\":\"dependabot/major\"}]" "[$ok]" BEHIND)"
+check "緑 + 似た名前のラベル → merge"                merge  0  "$(lb "[$pend,{\"name\":\"dependabot/major-old\"},{\"name\":\"dependabot/ci-red\"}]" "[$ok]")"
+
 if [ "$fail" -ne 0 ]; then
   echo "失敗あり" >&2
   exit 1

@@ -8,6 +8,8 @@ name: Dependabot Auto-merge Minor Promote (Reusable)
 # 必須チェック（gitleaks のみ、ADR-006）だけで、テストが赤でもマージされるため（#95 / #106）。
 # 判定は下の GATE_JQ に集約（tests/auto-merge-gate/run.sh が同じ文字列を取り出してテストする）。
 # 全チェックが赤の PR は `dependabot/ci-red` ラベルで見えるようにし、人に回す。
+# `dependabot/major` か `dependabot/security-review` が付いた PR は、待機ラベルが
+# 残っていてもマージしない(decision=manual。#325)。
 #
 # 重要: job-level permissions は宣言しない(理由は dependabot-auto-merge.yml
 # 冒頭コメント参照)。caller は自分の workflow で
@@ -98,7 +100,9 @@ jobs:
           | ((($now - (.createdAt | fromdateiso8601)) / 3600) | floor) as $age
           | ([.labels[].name] | index("dependabot/ci-red") != null) as $has_red
           | ([.labels[].name] | index("dependabot/behind") != null) as $has_behind
-          | (if ($n | length) == 0 then ["wait", "no-checks"]
+          | ([.labels[].name | select(. == "dependabot/major" or . == "dependabot/security-review")]) as $manual
+          | (if ($manual | length) > 0 then ["manual", "label " + ($manual | join(","))]
+             elif ($n | length) == 0 then ["wait", "no-checks"]
              elif ($n | any(. == "fail")) then ["red", "check-failed"]
              elif ($n | any(. == "pending")) then ["wait", "checks-pending"]
              elif $age < $wait then ["wait", "age \($age)h<\($wait)h"]
