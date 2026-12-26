@@ -8,7 +8,8 @@ name: Dependabot Auto-merge Triage (Reusable)
 #   確認してマージする(待機0h)
 # - minor: `dependabot/minor-pending` ラベルを付け、24h待機後に
 #   promoter が全チェック成功を確認してマージする
-# - 0.x の minor: semver 0.x は minor が breaking 相当のため major 扱い(手動レビュー)
+# - 0.x の minor: semver 0.x は minor が breaking 相当のため major 扱い(手動レビュー)。
+#   グループの PR では依存ごとに見て、0.x の minor が 1 件でもあれば major 扱い(#322)
 # - major: `dependabot/major` ラベルを付けるのみ。auto-mergeしない(手動レビュー)
 # - セキュリティアドバイザリ付き(Dependabot security update)は
 #   区分に関係なく auto-merge しない(手動レビュー最優先)
@@ -111,19 +112,48 @@ jobs:
           IS_SECURITY: ${{ steps.security.outputs.is-security }}
           UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
           NEW_VERSION: ${{ steps.metadata.outputs.new-version }}
+          # 依存ごとの updateType と newVersion を、同じ順のカンマ区切りで渡す(#322)。
+          # update-type は PR 内の最大、new-version は先頭の依存の値なので、グループの PR では足りない。
+          # runner に jq が無いため、式で取り出して下の bash で突き合わせる。
+          DEP_TYPES: ${{ join(fromJSON(steps.metadata.outputs.updated-dependencies-json || '[]').*.updateType, ',') }}
+          DEP_VERSIONS: ${{ join(fromJSON(steps.metadata.outputs.updated-dependencies-json || '[]').*.newVersion, ',') }}
         run: |
+          # TRIAGE_LABEL_BEGIN (tests/dependabot-triage/run.sh が END までを取り出してテストする)
           args=()
           [ "$IS_SECURITY" = true ] && args+=(--add-label "dependabot/security-review")
+          # semver 0.x は minor が breaking 相当のため major 扱い(手動レビュー)。
+          # 依存ごとに「minor かつ新しい版が 0.x」を探す。版が取れない minor と、
+          # 2 つの並びの件数が合わないときは、安全側で手動に回す。
+          zerox_minor=false
+          if [ -n "${DEP_TYPES:-}" ]; then
+            IFS=, read -ra dep_types <<<"$DEP_TYPES"
+            IFS=, read -ra dep_versions <<<"${DEP_VERSIONS:-}"
+            if [ "${#dep_types[@]}" -ne "${#dep_versions[@]}" ]; then
+              zerox_minor=true
+            else
+              for i in "${!dep_types[@]}"; do
+                [ "${dep_types[$i]}" = "version-update:semver-minor" ] || continue
+                case "${dep_versions[$i]}" in
+                  "" | 0.* | v0.*) zerox_minor=true ;;
+                esac
+              done
+            fi
+          else
+            # 依存ごとの値が無いときは、これまでどおり先頭の版で判定する
+            case "${NEW_VERSION:-}" in 0.* | v0.*) zerox_minor=true ;; esac
+          fi
           case "$UPDATE_TYPE" in
             version-update:semver-major) args+=(--add-label "dependabot/major") ;;
-            version-update:semver-patch | version-update:semver-minor)
+            version-update:semver-patch)
+              [ "$IS_SECURITY" = true ] || args+=(--add-label "dependabot/patch-pending") ;;
+            version-update:semver-minor)
               if [ "$IS_SECURITY" != true ]; then
-                # semver 0.x は minor が breaking 相当のため major 扱い(手動レビュー)
-                case "$UPDATE_TYPE:$NEW_VERSION" in
-                  version-update:semver-patch:*) args+=(--add-label "dependabot/patch-pending") ;;
-                  *:0.*) args+=(--add-label "dependabot/major") ;;
-                  *) args+=(--add-label "dependabot/minor-pending") ;;
-                esac
+                if [ "$zerox_minor" = true ]; then
+                  args+=(--add-label "dependabot/major")
+                else
+                  args+=(--add-label "dependabot/minor-pending")
+                fi
               fi ;;
           esac
           if [ "${#args[@]}" -gt 0 ]; then gh pr edit "$PR_URL" "${args[@]}"; fi
+          # TRIAGE_LABEL_END
