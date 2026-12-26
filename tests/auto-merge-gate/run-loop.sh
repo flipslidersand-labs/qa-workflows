@@ -97,6 +97,12 @@ scenario "全 commit が dependabot(複数) → マージする" patch \
 scenario "dependabot[bot] 表記でもマージする" patch "$(j "[$ok]" '[]' CLEAN 'dependabot[bot]')" \
   'pr merge 7' ''
 
+# 手動に回すラベル(#325): 待機ラベルが残っていても、マージもラベル変更もしない
+scenario "緑 + major ラベル → マージしない" minor "$(j "[$ok]" '[{"name":"dependabot/minor-pending"},{"name":"dependabot/major"}]')" \
+  'pr view 7' 'pr merge|pr edit'
+scenario "緑 + security-review ラベル → マージしない" patch "$(j "[$ok]" '[{"name":"dependabot/patch-pending"},{"name":"dependabot/security-review"}]')" \
+  'pr view 7' 'pr merge|pr edit'
+
 # gh pr list の失敗で step が赤(非 0)になる
 : > "$tmp/log"
 if PATH="$tmp/bin:$PATH" GH_LOG="$tmp/log" LIST_KIND=patch LIST_FAIL=1 SCEN_JSON="$(j "[$ok]" '[]')" \

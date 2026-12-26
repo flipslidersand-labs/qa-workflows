@@ -13,6 +13,7 @@ name: Dependabot Auto-merge Triage (Reusable)
 # - major: `dependabot/major` ラベルを付けるのみ。auto-mergeしない(手動レビュー)
 # - セキュリティアドバイザリ付き(Dependabot security update)は
 #   区分に関係なく auto-merge しない(手動レビュー最優先)
+# - Dependabot が PR を更新して区分が変わったら、前の区分のラベルを外す(#325)
 #
 # 重要: このファイルは job-level permissions を宣言しない。
 # reusable workflow に permissions を書くと、caller が独自の permissions を
@@ -118,6 +119,8 @@ jobs:
           # runner に jq が無いため、式で取り出して下の bash で突き合わせる。
           DEP_TYPES: ${{ join(fromJSON(steps.metadata.outputs.updated-dependencies-json || '[]').*.updateType, ',') }}
           DEP_VERSIONS: ${{ join(fromJSON(steps.metadata.outputs.updated-dependencies-json || '[]').*.newVersion, ',') }}
+          # イベントの時点で PR に付いているラベル(カンマ区切り)。前の判定ラベルを外すのに使う(#325)
+          CUR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
           # TRIAGE_LABEL_BEGIN (tests/dependabot-triage/run.sh が END までを取り出してテストする)
           args=()
@@ -150,18 +153,30 @@ jobs:
             # 単独の PR で依存ごとの値が無いときは、これまでどおり先頭の版で判定する
             case "${NEW_VERSION:-}" in 0.* | v0.*) zerox_minor=true ;; esac
           fi
+          # 今回の判定ラベル(patch-pending / minor-pending / major のどれか 1 つ。無しもある)
+          want=""
           case "$UPDATE_TYPE" in
-            version-update:semver-major) args+=(--add-label "dependabot/major") ;;
+            version-update:semver-major) want="dependabot/major" ;;
             version-update:semver-patch)
-              [ "$IS_SECURITY" = true ] || args+=(--add-label "dependabot/patch-pending") ;;
+              if [ "$IS_SECURITY" != true ]; then want="dependabot/patch-pending"; fi ;;
             version-update:semver-minor)
               if [ "$IS_SECURITY" != true ]; then
                 if [ "$zerox_minor" = true ]; then
-                  args+=(--add-label "dependabot/major")
+                  want="dependabot/major"
                 else
-                  args+=(--add-label "dependabot/minor-pending")
+                  want="dependabot/minor-pending"
                 fi
               fi ;;
           esac
+          if [ -n "$want" ]; then args+=(--add-label "$want"); fi
+          # Dependabot が同じ PR を更新して判定が変わったとき、前の判定ラベルを外す(#325)。
+          # 残すと、major 扱いに変わった PR が古い待機ラベルで promoter の対象になる。
+          # 付いていないラベルは外さない。security-review は自動では外さない(人が外す)。
+          for l in dependabot/patch-pending dependabot/minor-pending dependabot/major; do
+            if [ "$l" = "$want" ]; then continue; fi
+            case ",${CUR_LABELS:-}," in
+              *",$l,"*) args+=(--remove-label "$l") ;;
+            esac
+          done
           if [ "${#args[@]}" -gt 0 ]; then gh pr edit "$PR_URL" "${args[@]}"; fi
           # TRIAGE_LABEL_END

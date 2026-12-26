@@ -11,14 +11,16 @@ wf="$here/../../.github/workflows/dependabot-auto-merge.yml"
 LABEL_SH="$(awk '/# TRIAGE_LABEL_BEGIN/{f=1; next} /# TRIAGE_LABEL_END/{exit} f' "$wf")"
 [ -n "$LABEL_SH" ] || { echo "ラベル付けの本体をワークフローから取り出せない" >&2; exit 2; }
 
-# gh の代わり: 付けようとしたラベルを 1 行で出す（gh pr edit <url> --add-label a --add-label b → "a b"）
+# gh の代わり: 付けようとしたラベルと外そうとしたラベルを 1 行で出す。外す方は先頭に "-" を付ける
+# （gh pr edit <url> --add-label a --remove-label b → "a -b"）
 stub="$(mktemp -d)"
 trap 'rm -rf "$stub"' EXIT
 cat >"$stub/gh" <<'SH'
 #!/usr/bin/env bash
 out=()
 while [ "$#" -gt 0 ]; do
-  if [ "$1" = "--add-label" ]; then out+=("${2#dependabot/}"); shift; fi
+  if [ "$1" = "--add-label" ]; then out+=("${2#dependabot/}"); shift
+  elif [ "$1" = "--remove-label" ]; then out+=("-${2#dependabot/}"); shift; fi
   shift
 done
 echo "${out[*]}"
@@ -30,12 +32,12 @@ P=version-update:semver-patch
 J=version-update:semver-major
 fail=0
 
-# check <名前> <期待ラベル(dependabot/ を除く。空白区切り。無しは "")> <security> <update-type> <new-version> <DEP_TYPES> <DEP_VERSIONS> [DEP_GROUP]
+# check <名前> <期待ラベル(dependabot/ を除く。空白区切り。外す方は先頭に "-"。無しは "")> <security> <update-type> <new-version> <DEP_TYPES> <DEP_VERSIONS> [DEP_GROUP] [CUR_LABELS]
 check() {
   local name="$1" expect="$2" got
   # 本番の既定シェル(bash -e)と同じ条件で回す
   got="$(PATH="$stub:$PATH" PR_URL="https://example.invalid/pr/1" IS_SECURITY="$3" UPDATE_TYPE="$4" \
-    NEW_VERSION="$5" DEP_TYPES="$6" DEP_VERSIONS="$7" DEP_GROUP="${8:-}" bash -e -c "$LABEL_SH")"
+    NEW_VERSION="$5" DEP_TYPES="$6" DEP_VERSIONS="$7" DEP_GROUP="${8:-}" CUR_LABELS="${9:-}" bash -e -c "$LABEL_SH")"
   if [ "$got" = "$expect" ]; then
     printf 'ok   %-58s %s\n' "$name" "${got:-(ラベルなし)}"
   else
@@ -92,6 +94,31 @@ check "security + major"                         "security-review major" true "$
 
 # --- update-type が取れないときは何も付けない ---
 check "update-type が空"                         "" false "" "" "" ""
+
+# --- PR が更新されて判定が変わったら、前の判定ラベルを外す(#325) ---
+L=dependencies,rust
+MP="$L,dependabot/minor-pending"
+PP="$L,dependabot/patch-pending"
+MJ="$L,dependabot/major"
+check "更新: minor-pending → 0.x の minor が入った"  "major -minor-pending"         false "$M" 1.54.2 "$P,$M" 1.54.2,0.15.0 minor-and-patch "$MP"
+check "更新: minor-pending → major が入った"         "major -minor-pending"         false "$J" 1.48.0 "$M,$J" 1.48.0,2.0.0  minor-and-patch "$MP"
+check "更新: patch-pending → minor が入った"         "minor-pending -patch-pending" false "$M" 1.2.4  "$P,$M" 1.2.4,1.48.0  minor-and-patch "$PP"
+check "更新: patch-pending → major が入った"         "major -patch-pending"         false "$J" 2.0.0  "$J"    2.0.0         ""              "$PP"
+check "更新: major → 0.x の minor が抜けた"          "minor-pending -major"         false "$M" 1.48.0 "$M,$P" 1.48.0,1.0.105 minor-and-patch "$MJ"
+check "更新: minor-pending → 全部 patch になった"    "patch-pending -minor-pending" false "$P" 1.2.4  "$P,$P" 1.2.4,1.0.105 minor-and-patch "$MP"
+check "更新: 待機ラベルが 2 つ残っている"            "major -patch-pending -minor-pending" false "$J" 2.0.0 "$J" 2.0.0 "" "$PP,dependabot/minor-pending"
+# security になったら待機ラベルを外す。security-review は足すだけで、外さない
+check "更新: minor-pending → security"               "security-review -minor-pending" true "$M" 1.48.0 "$M" 1.48.0 "" "$MP"
+check "更新: patch-pending → security"               "security-review -patch-pending" true "$P" 1.2.4  "$P" 1.2.4  "" "$PP"
+check "更新: security-review 付き → 通常の minor"    "minor-pending"                false "$M" 1.48.0 "$M" 1.48.0 "" "$L,dependabot/security-review"
+# 判定が変わらないときは、外す引数を出さない
+check "更新: minor-pending のまま"                   "minor-pending"                false "$M" 1.48.0 "$M" 1.48.0 "" "$MP"
+check "更新: major のまま"                           "major"                        false "$J" 2.0.0  "$J" 2.0.0  "" "$MJ"
+check "更新: 判定に関係ないラベルは外さない"         "patch-pending"                false "$P" 1.2.4  "$P" 1.2.4  "" "$L,dependabot/behind,dependabot/ci-red"
+# 名前の一部が同じだけのラベルには当たらない
+check "更新: 似た名前のラベルは外さない"             "patch-pending"                false "$P" 1.2.4  "$P" 1.2.4  "" "$L,dependabot/minor-pending-old,x-dependabot/major"
+# update-type が取れないときは、判定できないので待機ラベルを外す(安全側)
+check "更新: update-type が空 + minor-pending"       "-minor-pending"               false "" "" "" "" "" "$MP"
 
 if [ "$fail" -ne 0 ]; then
   echo "失敗あり" >&2
