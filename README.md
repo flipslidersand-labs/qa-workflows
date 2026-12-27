@@ -2,6 +2,17 @@
 
 Release type: `workflow`
 
+## Status / 現状
+
+- Updated: 2026-12-27 / 更新日: 2026-12-27
+- Stage: 22 reusable workflows are provided, and fixes are ongoing. The latest change (#326) corrects the labels on updated Dependabot PRs. No version tags yet. / 段階: 再利用 workflow を 22 本配っていて、直しを続けている。直近の変更(#326)は、更新された Dependabot の PR のラベルの付け直し。版のタグはまだ無い。
+- Next: Close the remaining gaps in Dependabot auto-merge (#328, #327), then decide what to do with the four workflows that have no known callers (#286). / 次にやること: Dependabot の自動マージに残る判定の穴(#328・#327)を直す。次に、呼び出し元が見つかっていない 4 本の扱い(#286)を決める。
+
+## Analysis / 分析
+
+- [Analysis](docs/analysis.md) (Japanese): guidelines for changes, assessment, and improvements / 改修の指針・観点別の評価・改善点
+- [Metrics](docs/metrics.csv): weekly commits, pull requests, and issues / 週ごとのコミット・PR・Issue など
+
 ## English
 
 ### Overview
