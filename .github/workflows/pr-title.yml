@@ -35,7 +35,7 @@ on:
 jobs:
   pr-title-check:
     name: pr-title-check
-    runs-on: ${{ vars.GATE_RUNNER }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.GATE_RUNNER }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - name: Validate PR title (Conventional Commits)

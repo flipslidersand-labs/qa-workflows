@@ -24,7 +24,7 @@ on:
 
 jobs:
   size-label:
-    runs-on: ${{ vars.GATE_RUNNER }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.GATE_RUNNER }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: pascalgn/size-label-action@56b489b027932ec0cf60438a1a5f1a19c8fc71ff # v0.5.7

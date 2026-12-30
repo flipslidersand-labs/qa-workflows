@@ -48,7 +48,7 @@ jobs:
   # ─────────────────────────────────────────────
   build:
     name: Docker Build Check
-    runs-on: ${{ vars.GATE_RUNNER }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.GATE_RUNNER }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v7
@@ -72,7 +72,7 @@ jobs:
   # ─────────────────────────────────────────────
   dependency-audit:
     name: Dependency Audit (${{ inputs.audit-type }})
-    runs-on: ${{ vars.GATE_RUNNER }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.GATE_RUNNER }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     if: inputs.audit-type != 'none'
 
@@ -180,7 +180,7 @@ jobs:
   # ─────────────────────────────────────────────
   migration-dry-run:
     name: Migration Dry-Run
-    runs-on: ${{ vars.GATE_RUNNER }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.GATE_RUNNER }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     if: inputs.migration-command != ''
 

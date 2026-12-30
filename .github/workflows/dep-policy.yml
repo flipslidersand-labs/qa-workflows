@@ -38,7 +38,7 @@ on:
 
 jobs:
   drift:
-    runs-on: ${{ inputs.runner != '' && inputs.runner || vars.GATE_RUNNER }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (inputs.runner != '' && inputs.runner || vars.GATE_RUNNER) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v7

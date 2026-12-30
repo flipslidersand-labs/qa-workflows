@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   actionlint:
-    runs-on: ${{ vars.GATE_RUNNER }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.GATE_RUNNER }}
     timeout-minutes: 10
     env:
       ACTIONLINT_VERSION: "1.7.12"
@@ -159,7 +159,7 @@ jobs:
   # zizmor の限定 audit(zizmor.yml: dangerous-triggers / excessive-permissions / artipacked / cache-poisoning / unpinned-uses)(#116)。
   # --offline で約 0.1 秒。pip の ==バージョン固定で導入する(上記以外の audit は外す)。
   zizmor:
-    runs-on: ${{ vars.GATE_RUNNER }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.GATE_RUNNER }}
     timeout-minutes: 10
     env:
       ZIZMOR_VERSION: "1.31.1"
@@ -184,7 +184,7 @@ jobs:
   # 判定本体は dependabot-auto-merge-minor.yml から取り出して固定データで検査する。
   # jq は runner に無い場合がある(DS1)ため、SHA256 固定で取得する(ADR-007 と同じ流儀)。
   auto-merge-gate-test:
-    runs-on: ${{ vars.GATE_RUNNER }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.GATE_RUNNER }}
     timeout-minutes: 10
     env:
       JQ_VERSION: "1.7.1"
