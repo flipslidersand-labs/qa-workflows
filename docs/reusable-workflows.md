@@ -201,9 +201,12 @@ caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff
 
 ### gitleaks
 
+中身の道具は betterleaks(gitleaks の作者の後継、MIT)。ファイル名・job の id・job 名は、必須チェック `gitleaks / Secrets Scan (gitleaks)` のために変えない。外部への検証(`--validate`・`--analyze`)は常に無効。設定は `.betterleaks.toml`(無ければ `.gitleaks.toml`)、例外は `.betterleaksignore`(`.gitleaksignore` は読めない)。
+
 | input | 既定 | 説明 |
 |---|---|---|
-| `gitleaks-version` | `8.30.1` | gitleaks CLI のバージョン |
+| `betterleaks-version` | `2.0.3` | betterleaks CLI の版。sha256 を `gitleaks.yml` に登録した版だけ使える |
+| `gitleaks-version` | `""` | 互換のために残している入力(使わない) |
 | `fail-on-detect` | `true` | 検出時に失敗にするか |
 | `scan-mode` | `dir` | 走査の範囲。`dir`=作業ツリーのみ(従来どおり) / `git`=履歴(PR は base..head、push は before..after。新規ブランチ等で範囲が取れなければ全履歴)。`git` は履歴の途中で消えた秘密も検出する(`fetch-depth: 0` で所要時間が増える)。`dir`/`git` 以外は失敗 |
 | `runner` | `""` | 共通事項を参照 |
@@ -373,7 +376,7 @@ caller は `contents: read` を宣言し、`pull_request` の types に `edited`
 | actionlint | `.github/workflows/lint.yml`(`ACTIONLINT_VERSION`) | 1.7.12 | https://github.com/rhysd/actionlint/releases |
 | zizmor | `.github/workflows/lint.yml`(`ZIZMOR_VERSION`) | 1.31.1 | https://pypi.org/project/zizmor/ |
 | jq | `.github/workflows/lint.yml`(`JQ_VERSION`) | 1.7.1 | https://github.com/jqlang/jq/releases |
-| gitleaks | `.github/workflows/gitleaks.yml`(`gitleaks-version` 入力の既定値) | 8.30.1 | https://github.com/gitleaks/gitleaks/releases |
+| betterleaks | `.github/workflows/gitleaks.yml`(`betterleaks-version` 入力の既定値と sha256 の表) | 2.0.3 | https://github.com/betterleaks/betterleaks/releases |
 | ruff(reviewdog-python の fallback) | `.github/workflows/reviewdog-python.yml`(`RUFF_SPEC`。rev が無いときだけ使う) | 0.17.8 | https://pypi.org/project/ruff/ |
 | reviewdog(reviewdog-python) | `.github/workflows/reviewdog-python.yml`(reviewdog/action-setup の `reviewdog_version`) | v0.21.3 | https://github.com/reviewdog/reviewdog/releases |
 | ruff(python-test の fallback) | `.github/workflows/python-test.yml`(`RUFF_SPEC`。入力も rev も無いときだけ使う) | 0.17.8 | 同上。reviewdog-python の fallback と同じ版に揃える(`bash tests/ruff-rev/run.sh` が一致を検査する) |

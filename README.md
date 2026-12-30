@@ -47,7 +47,7 @@ Inputs, required caller permissions, and recommended job ids for every workflow 
 | `ai-review.yml` | Claude AI review |
 | `pre-deploy.yml` | Docker build + vulnerability scan + migration dry-run |
 | `smoke-test.yml` | Post-deploy health check |
-| `gitleaks.yml` | Secret scan (gitleaks OSS CLI) |
+| `gitleaks.yml` | Secret scan (betterleaks CLI; file and job names stay `gitleaks` for required checks) |
 | `no-ai-artifacts.yml` | Fails if AI work artifacts (`.claude/`, `.mcp.json`) are tracked |
 | `trivy-scan.yml` | Vulnerability / misconfiguration scan (trivy) with Code Scanning SARIF upload |
 | `dep-policy.yml` | Detects drift from the dependency baseline (warn-only by default) |
@@ -112,7 +112,7 @@ jobs:
 | `ai-review.yml` | Claude AI レビュー |
 | `pre-deploy.yml` | Docker build + 脆弱性スキャン + migration dry-run |
 | `smoke-test.yml` | デプロイ後ヘルスチェック |
-| `gitleaks.yml` | シークレット静的スキャン(gitleaks OSS CLI) |
+| `gitleaks.yml` | シークレット静的スキャン(betterleaks CLI。必須チェックのため、ファイル名・job 名は gitleaks のまま) |
 | `no-ai-artifacts.yml` | AI 作業副産物(`.claude/` 配下・`.mcp.json`)の追跡を検出して失敗にする |
 | `trivy-scan.yml` | 脆弱性/設定ミススキャン(trivy) + Code Scanning SARIF連携 |
 | `dependabot-auto-merge.yml` | Dependabot PRのtriage(ラベルを付けるだけ。patch/minorは待機ラベル、major・security手動レビュー) |
