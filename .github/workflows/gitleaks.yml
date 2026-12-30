@@ -1,78 +1,78 @@
 name: Gitleaks Secrets Scan (Reusable)
 
-# シークレット/APIキーの誤コミットを検出する共通ジョブ。
-# gitleaks-action@v2 は Org リポで有料ライセンス(GITLEAKS_LICENSE)が必要なため、
-# OSS の gitleaks バイナリを直接実行する（ライセンス不要・機能はフル）。
+# 秘密・API キーの誤コミットを検出する共通ジョブ。中身の道具は betterleaks(gitleaks の作者の後継。MIT)。
+# ファイル名・job の id(gitleaks)・job 名(Secrets Scan (gitleaks))は、各リポのブランチ保護の必須チェック
+# 「gitleaks / Secrets Scan (gitleaks)」に使われているので変えない(変えるとそのリポの PR がマージできなくなる)。
 #
-# NOTE: 呼び出し側で `permissions: contents: read` を明記すること。
-# reusable workflow 側に job-level permissions を持たせると、呼び出し元の
-# permissions を上書きして意図しない startup_failure を招くケースがあるため、
-# ここでは permissions ブロックを持たない。
+# - 秘密を外に送らない: betterleaks の検証(--validate)・分析(--analyze)は外部の API に問い合わせるので、必ず無効にする。
+#   環境変数 BETTERLEAKS_VALIDATE / BETTERLEAKS_ANALYZE でも有効になるため、走査の前に unset する(空の値を入れると引数の誤りになる)。
+# - 設定: .betterleaks.toml があれば使う。無くて .gitleaks.toml があれば、それを渡す(betterleaks v2 は
+#   gitleaks の設定を自動では読まず、合わない項目があると読み込みで失敗する。失敗したら .betterleaks.toml に移す)。
+# - 例外: .betterleaksignore があれば使う(.gitleaksignore は読めない。値の SHA-256 で作り直す)。
+# - 作業ファイルは RUNNER_TEMP に置く(固定の /tmp だと、同じ台の別ユーザー・並行ジョブと衝突する)。
+#
+# NOTE: 呼び出し側で `permissions: contents: read` を明記すること(この workflow は permissions を持たない)。
 
 on:
   workflow_call:
     inputs:
       gitleaks-version:
-        description: gitleaks CLI のバージョン
+        description: 互換のために残している入力(使わない)。道具は betterleaks に替えた
         type: string
-        default: "8.30.1"
+        default: ""
+      betterleaks-version:
+        description: betterleaks CLI の版(sha256 を下の表に登録した版だけ使える)
+        type: string
+        default: "2.0.3"
       fail-on-detect:
-        description: シークレット検出時にジョブを失敗させるか
+        description: 検出したときに job を失敗させるか
         type: boolean
         default: true
       scan-mode:
         description: >-
-          走査の範囲。dir=作業ツリーのみ(既定・従来どおり) / git=履歴(PR は base..head、
-          push は before..after)。git は履歴の途中で消えた秘密も検出する。dir/git 以外は失敗
+          走査の範囲。dir=作業ツリーのみ(既定) / git=履歴(PR は base..head、push は before..after)。
+          dir/git 以外は失敗
         type: string
         default: "dir"
       timeout-minutes:
-        description: >-
-          job の最大実行時間（分）。超過すると job をキャンセルする
-          （caller は通常渡さない）
+        description: job の最大実行時間(分)。caller は通常渡さない
         type: number
         default: 15
       runner:
-        description: >-
-          実行 runner。未指定なら vars.GATE_RUNNER を使う
-          （caller は通常渡さない）
+        description: 実行 runner。未指定なら vars.GATE_RUNNER を使う(caller は通常渡さない)
         type: string
         default: ""
 
 jobs:
   gitleaks:
     name: Secrets Scan (gitleaks)
-    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (inputs.runner != '' && inputs.runner || vars.GATE_RUNNER) }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (inputs.runner != '' && inputs.runner || vars.GATE_RUNNER || 'ubuntu-latest') }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: ${{ inputs.scan-mode == 'git' && '0' || '1' }}
+          persist-credentials: false
 
-      - name: Install gitleaks (OSS CLI)
+      - name: Install betterleaks
         env:
-          GITLEAKS_VERSION: ${{ inputs.gitleaks-version }}
+          VERSION: ${{ inputs.betterleaks-version }}
         run: |
           set -euo pipefail
-          BASE="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
-          TARBALL="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          # 固定の /tmp だと同一ホストの並行ジョブが実行中のバイナリを上書きし
-          # "Text file busy"(exit 126)で落ちる(#99 / #112)。RUNNER_TEMP はジョブ単位で分離される。
-          GL_DIR="${RUNNER_TEMP}/gitleaks"
-          mkdir -p "${GL_DIR}/dl" && cd "${GL_DIR}/dl"
-          # 固定の sha256 で照合する(#203)。checksums.txt を同じ release から取ると、
-          # release ごと差し替えられたときに検知できない。版を足すときはここに追記する。
-          case "${GITLEAKS_VERSION}" in
-            8.30.1) EXPECTED_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb" ;;
-            *) echo "::error::gitleaks ${GITLEAKS_VERSION} の sha256 が gitleaks.yml に登録されていない"; exit 1 ;;
+          # 固定の sha256 で照合する。同じ release の checksums.txt を使うと、release ごと差し替えられたときに気付けない。
+          case "$VERSION" in
+            2.0.3) SHA256="08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac" ;;
+            *) echo "::error::betterleaks ${VERSION} の sha256 が gitleaks.yml に登録されていない"; exit 1 ;;
           esac
-          curl -sSfL --retry 3 --retry-delay 5 -O "${BASE}/${TARBALL}"
-          echo "${EXPECTED_SHA256}  ${TARBALL}" | sha256sum -c -
-          tar -xz -C "${GL_DIR}" -f "${TARBALL}" gitleaks
-          cd - > /dev/null
-          "${GL_DIR}/gitleaks" version
+          dir="${RUNNER_TEMP}/betterleaks"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 --retry-delay 5 -o "$dir/bl.tar.gz" \
+            "https://github.com/betterleaks/betterleaks/releases/download/v${VERSION}/betterleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  $dir/bl.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/bl.tar.gz" -C "$dir" betterleaks
+          "$dir/betterleaks" version
 
-      - name: Run gitleaks
+      - name: Run betterleaks
         env:
           FAIL_ON_DETECT: ${{ inputs.fail-on-detect }}
           SCAN_MODE: ${{ inputs.scan-mode }}
@@ -82,35 +82,40 @@ jobs:
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           PUSH_AFTER_SHA: ${{ github.sha }}
         run: |
-          set -euo pipefail
-          GL="${RUNNER_TEMP}/gitleaks/gitleaks"
+          set -uo pipefail
+          BL="${RUNNER_TEMP}/betterleaks/betterleaks"
+          unset BETTERLEAKS_VALIDATE BETTERLEAKS_ANALYZE
           case "$SCAN_MODE" in
-            dir)
-              ARGS=(dir .)
-              ;;
+            dir) ARGS=(fs .) ;;
             git)
               ARGS=(git .)
-              if [ "$EVENT_NAME" = "pull_request" ]; then
-                FROM="$PR_BASE_SHA"; TO="$PR_HEAD_SHA"
-              else
-                FROM="$PUSH_BEFORE_SHA"; TO="$PUSH_AFTER_SHA"
-              fi
+              if [ "$EVENT_NAME" = "pull_request" ]; then FROM="$PR_BASE_SHA"; TO="$PR_HEAD_SHA"; else FROM="$PUSH_BEFORE_SHA"; TO="$PUSH_AFTER_SHA"; fi
               # 新規ブランチ(before が全 0)や範囲が取れないときは、黙って 0 件にせず全履歴を走査する。
               if [ -n "$FROM" ] && [ -n "$TO" ] && [[ ! "$FROM" =~ ^0+$ ]] \
                 && git cat-file -e "${FROM}^{commit}" 2>/dev/null && git cat-file -e "${TO}^{commit}" 2>/dev/null; then
-                ARGS+=("--log-opts=${FROM}..${TO}")
+                ARGS+=(--revision "${FROM}..${TO}")
               else
                 echo "::notice::scan-mode=git: 範囲を決められないため全履歴を走査する"
               fi
               ;;
-            *)
-              echo "::error::scan-mode は dir か git を指定する(受け取った値: ${SCAN_MODE})"
-              exit 1
-              ;;
+            *) echo "::error::scan-mode は dir か git を指定する(受け取った値: ${SCAN_MODE})"; exit 1 ;;
           esac
-
-          if [ "$FAIL_ON_DETECT" = "true" ]; then
-            "$GL" "${ARGS[@]}" --redact -v --exit-code 1
-          else
-            "$GL" "${ARGS[@]}" --redact -v --exit-code 1 || echo "::warning::gitleaks detected findings (fail-on-detect=false)" # allow-true: fail-on-detect=false は検出を警告に留める仕様
+          if [ -f .betterleaks.toml ]; then ARGS+=(--config .betterleaks.toml)
+          elif [ -f .gitleaks.toml ]; then
+            echo "::notice::.betterleaks.toml が無いので .gitleaks.toml を使う(読み込みに失敗したら .betterleaks.toml に移す)"
+            ARGS+=(--config .gitleaks.toml)
           fi
+          [ -f .betterleaksignore ] && ARGS+=(--ignore-file .betterleaksignore)
+          [ -f .gitleaksignore ] && [ ! -f .betterleaksignore ] && echo "::warning::.gitleaksignore は betterleaks では読めない。値の fingerprint で .betterleaksignore を作り直す"
+
+          rc=0
+          "$BL" "${ARGS[@]}" --validate=false --analyze=false --redact --exit-code 10 || rc=$?  # 検出は 10。1・2 は引数の誤り・走査の失敗
+          case "$rc" in
+            0) echo "検出 0 件" >> "$GITHUB_STEP_SUMMARY" ;;
+            10)
+              echo "::error::秘密らしき値を検出した(値は伏せてある)。本物なら値を消して鍵を取り替える。作り物なら .betterleaksignore に fingerprint を足す"
+              if [ "$FAIL_ON_DETECT" = "true" ]; then exit 1; fi
+              echo "::warning::fail-on-detect=false のため失敗にしない"
+              ;;
+            *) echo "::error::betterleaks が走査を終えられなかった(終了コード ${rc}。設定の読み込みの失敗など)"; exit "$rc" ;;
+          esac
