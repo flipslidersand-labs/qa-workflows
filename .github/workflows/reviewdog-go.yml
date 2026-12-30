@@ -51,6 +51,8 @@ jobs:
           go-version: ${{ inputs.go-version }}
           # self-hosted(ARC) は ~/.cache が共有でパーミッション競合しうるため無効化 (#88, python-test #59 と同方針)
           cache: ${{ runner.environment == 'github-hosted' }}
+          # self-hosted は _tool に古い版が残り、go.mod の要求(例: 1.26.10)に届かないことがある。最新を確かめて取り直す
+          check-latest: ${{ runner.environment != 'github-hosted' }}
 
       - uses: reviewdog/action-golangci-lint@284129a3ac23bc5d8ac1522e0b6511df74a8836d # v2
         continue-on-error: ${{ !inputs.fail-on-error }}
