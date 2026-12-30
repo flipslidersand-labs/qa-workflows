@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# gitleaks.yml の "Run gitleaks" step を、同じ run: 本文のまま使い捨て git リポに対して実行し、
+# gitleaks.yml の "Run betterleaks" step を、同じ run: 本文のまま使い捨て git リポに対して実行し、
 # scan-mode=dir は履歴の途中で消えた秘密を見逃し、git は検出することを確かめる(#164)。
-# gitleaks は PATH か GITLEAKS_BIN から使う。無ければ SKIP ではなく FAIL にする
+# betterleaks は PATH か BETTERLEAKS_BIN から使う。無ければ SKIP ではなく FAIL にする
 # (CI では lint.yml が版固定で導入する)。秘密の値は実行時に組み立て、リポには置かない。
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 W="$ROOT/.github/workflows/gitleaks.yml"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-GLBIN="${GITLEAKS_BIN:-$(command -v gitleaks || true)}"
-[ -n "$GLBIN" ] && [ -x "$GLBIN" ] || { echo "FAIL gitleaks が無い(GITLEAKS_BIN か PATH)"; exit 1; }
+GLBIN="${BETTERLEAKS_BIN:-$(command -v betterleaks || true)}"
+[ -n "$GLBIN" ] && [ -x "$GLBIN" ] || { echo "FAIL betterleaks が無い(BETTERLEAKS_BIN か PATH)"; exit 1; }
 python3 -c 'import yaml' 2>/dev/null || { echo "FAIL python3 に pyyaml が無い(lint.yml の venv か pip install pyyaml)"; exit 1; }
 python3 -I - "$W" "$T" <<'PY' || { echo "FAIL extract"; exit 1; }
 import sys, yaml
 steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["gitleaks"]["steps"]
-s = next(x for x in steps if x.get("name") == "Run gitleaks")
+s = next(x for x in steps if x.get("name") == "Run betterleaks")
 open(f"{sys.argv[2]}/scan.sh", "w").write(s["run"])
 PY
-mkdir -p "$T/rt/gitleaks"; ln -s "$GLBIN" "$T/rt/gitleaks/gitleaks"
+mkdir -p "$T/rt/betterleaks"; ln -s "$GLBIN" "$T/rt/betterleaks/betterleaks"
 
 R="$T/repo"; mkdir "$R"
 g() { git -C "$R" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
@@ -47,7 +47,7 @@ run git-unknown-range-full-scan 1 git push "111111111111111111111111111111111111
 run git-empty-before-full-scan  1 git workflow_dispatch "" "$HEAD"
 run git-range-after-removal-clean 0 git push "$HEAD" "$HEAD"
 run git-fail-on-detect-false    0 git pull_request "$BASE" "$HEAD" false
-case "$LAST" in *"::warning::gitleaks detected"*) echo "ok   warning-emitted";; *) echo "FAIL warning-emitted"; fail=1;; esac
+case "$LAST" in *"::warning::fail-on-detect=false"*) echo "ok   warning-emitted";; *) echo "FAIL warning-emitted"; fail=1;; esac
 run invalid-mode                1 history pull_request "$BASE" "$HEAD"
 case "$LAST" in *"::error::scan-mode"*) echo "ok   invalid-mode-error";; *) echo "FAIL invalid-mode-error"; fail=1;; esac
 exit $fail

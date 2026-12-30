@@ -86,7 +86,12 @@ jobs:
           BL="${RUNNER_TEMP}/betterleaks/betterleaks"
           unset BETTERLEAKS_VALIDATE BETTERLEAKS_ANALYZE
           case "$SCAN_MODE" in
-            dir) ARGS=(fs .) ;;
+            dir)
+              # betterleaks の fs は .git の中(過去のオブジェクト)も読むので、作業ツリーだけを渡す(gitleaks の dir と同じ範囲)。
+              mapfile -d '' TOP < <(find . -mindepth 1 -maxdepth 1 ! -name .git -print0)
+              if [ "${#TOP[@]}" -eq 0 ]; then echo "::notice::作業ツリーが空なので走査しない"; exit 0; fi
+              ARGS=(fs "${TOP[@]}")
+              ;;
             git)
               ARGS=(git .)
               if [ "$EVENT_NAME" = "pull_request" ]; then FROM="$PR_BASE_SHA"; TO="$PR_HEAD_SHA"; else FROM="$PUSH_BEFORE_SHA"; TO="$PUSH_AFTER_SHA"; fi
@@ -111,7 +116,7 @@ jobs:
           rc=0
           "$BL" "${ARGS[@]}" --validate=false --analyze=false --redact --exit-code 10 || rc=$?  # 検出は 10。1・2 は引数の誤り・走査の失敗
           case "$rc" in
-            0) echo "検出 0 件" >> "$GITHUB_STEP_SUMMARY" ;;
+            0) echo "検出 0 件" >> "${GITHUB_STEP_SUMMARY:-/dev/null}" ;;
             10)
               echo "::error::秘密らしき値を検出した(値は伏せてある)。本物なら値を消して鍵を取り替える。作り物なら .betterleaksignore に fingerprint を足す"
               if [ "$FAIL_ON_DETECT" = "true" ]; then exit 1; fi
