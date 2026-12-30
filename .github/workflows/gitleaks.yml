@@ -34,6 +34,12 @@ on:
           dir/git 以外は失敗
         type: string
         default: "dir"
+      confidence:
+        description: >-
+          失敗にする検出の確信度の下限(low / medium / high)。既定の medium は、betterleaks で増えた
+          汎用規則の low(テストの値・localhost の接続文字列など)を数えない
+        type: string
+        default: "medium"
       timeout-minutes:
         description: job の最大実行時間(分)。caller は通常渡さない
         type: number
@@ -76,6 +82,7 @@ jobs:
         env:
           FAIL_ON_DETECT: ${{ inputs.fail-on-detect }}
           SCAN_MODE: ${{ inputs.scan-mode }}
+          CONFIDENCE: ${{ inputs.confidence }}
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -111,6 +118,7 @@ jobs:
             ARGS+=(--config .gitleaks.toml)
           fi
           [ -f .betterleaksignore ] && ARGS+=(--ignore-file .betterleaksignore)
+          case "$CONFIDENCE" in low|medium|high) ARGS+=(--confidence "$CONFIDENCE") ;; *) echo "::error::confidence は low / medium / high を指定する(受け取った値: ${CONFIDENCE})"; exit 1 ;; esac
           [ -f .gitleaksignore ] && [ ! -f .betterleaksignore ] && echo "::warning::.gitleaksignore は betterleaks では読めない。値の fingerprint で .betterleaksignore を作り直す"
 
           rc=0

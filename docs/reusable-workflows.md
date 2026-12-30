@@ -208,6 +208,7 @@ caller の `.pre-commit-config.yaml` を `pre-commit run --all-files --show-diff
 | `betterleaks-version` | `2.0.3` | betterleaks CLI の版。sha256 を `gitleaks.yml` に登録した版だけ使える |
 | `gitleaks-version` | `""` | 互換のために残している入力(使わない) |
 | `fail-on-detect` | `true` | 検出時に失敗にするか |
+| `confidence` | `medium` | 失敗にする検出の確信度の下限(`low` / `medium` / `high`)。既定の `medium` は、betterleaks で増えた汎用規則の `low`(テストの値・localhost の接続文字列など)を数えない。厳しくするなら `low` |
 | `scan-mode` | `dir` | 走査の範囲。`dir`=作業ツリーのみ(従来どおり) / `git`=履歴(PR は base..head、push は before..after。新規ブランチ等で範囲が取れなければ全履歴)。`git` は履歴の途中で消えた秘密も検出する(`fetch-depth: 0` で所要時間が増える)。`dir`/`git` 以外は失敗 |
 | `runner` | `""` | 共通事項を参照 |
 
