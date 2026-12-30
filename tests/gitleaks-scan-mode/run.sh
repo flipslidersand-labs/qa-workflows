@@ -33,7 +33,7 @@ fail=0
 # run <name> <want_rc> <MODE> <EVENT> <FROM> <TO> [FAIL_ON_DETECT]
 run() {
   n="$1"; want="$2"; mode="$3"; ev="$4"; from="$5"; to="$6"; fod="${7:-true}"
-  out="$(cd "$R" && env RUNNER_TEMP="$T/rt" FAIL_ON_DETECT="$fod" SCAN_MODE="$mode" EVENT_NAME="$ev" \
+  out="$(cd "$R" && env RUNNER_TEMP="$T/rt" FAIL_ON_DETECT="$fod" CONFIDENCE="${CONFIDENCE:-medium}" SCAN_MODE="$mode" EVENT_NAME="$ev" \
     PR_BASE_SHA="$from" PR_HEAD_SHA="$to" PUSH_BEFORE_SHA="$from" PUSH_AFTER_SHA="$to" bash -e "$T/scan.sh" 2>&1)"; rc=$?
   if [ "$rc" = "$want" ]; then echo "ok   $n"; else echo "FAIL $n: expected rc=$want got $rc"; echo "$out" | tail -5; fail=1; fi
   LAST="$out"
