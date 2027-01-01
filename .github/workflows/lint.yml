@@ -78,6 +78,10 @@ jobs:
       - name: Type-check step behavior
         run: bash tests/type-check/run.sh
 
+      # python-test.yml の coverage 送信が 1 回だけ流し直す形であること(#336)。pyyaml は上の venv のものを使う。
+      - name: Coverage upload retry wiring
+        run: bash tests/coverage-upload/run.sh
+
       # gitleaks.yml の scan-mode(dir は履歴の途中で消えた秘密を見逃し、git は検出する)の回帰テスト(#164)。
       # SKIP させず必ず実行するため、betterleaks を版固定・checksum 検証で導入する(中身は betterleaks。ADR-053)。
       - name: Install betterleaks (pinned, for scan-mode test)

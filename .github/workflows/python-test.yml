@@ -230,8 +230,24 @@ jobs:
             --cov-fail-under="$COVERAGE_THRESHOLD" \
             -v
 
+      # CreateArtifact の接続失敗(ETIMEDOUT など)は upload-artifact の中では再試行されないため、
+      # 30 秒置いて 1 回だけ流し直す。2 回続けて失敗したら job は赤になる (#336)
       - name: Upload coverage
+        id: upload-coverage
         if: ${{ always() && inputs.run-tests }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
+          path: ${{ inputs.working-directory }}/coverage.xml
+          retention-days: 7
+
+      - name: Wait before retrying the coverage upload
+        if: ${{ always() && inputs.run-tests && steps.upload-coverage.outcome == 'failure' }}
+        run: sleep 30
+
+      - name: Upload coverage (retry)
+        if: ${{ always() && inputs.run-tests && steps.upload-coverage.outcome == 'failure' }}
         uses: actions/upload-artifact@v7
         with:
           name: python-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
