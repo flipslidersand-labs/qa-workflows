@@ -195,13 +195,29 @@ jobs:
           read -r -a TEST_ARR <<< "$TEST_ARGS"
           cargo test "${TEST_ARR[@]}"
 
+      # 送信の接続失敗は 30 秒置いて 1 回だけ流し直す(python-test と同じ形。#336, #338)
       - name: Upload coverage
+        id: upload-coverage
         if: ${{ always() && inputs.run-tests && inputs.run-coverage }}
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: rust-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
           path: ${{ inputs.working-directory }}/lcov.info
           retention-days: 7
+
+      - name: Wait before retrying the coverage upload
+        if: ${{ always() && inputs.run-tests && inputs.run-coverage && steps.upload-coverage.outcome == 'failure' }}
+        run: sleep 30
+
+      - name: Upload coverage (retry)
+        if: ${{ always() && inputs.run-tests && inputs.run-coverage && steps.upload-coverage.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
+          path: ${{ inputs.working-directory }}/lcov.info
+          retention-days: 7
+          overwrite: true
 
       - name: Compute coverage percentage
         id: cov

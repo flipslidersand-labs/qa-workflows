@@ -50,6 +50,8 @@ jobs:
 | `run-vet` | `true` | `go vet ./...` |
 | `run-build` | `true` | `go build ./...` |
 
+coverage artifact の送信に失敗したら、30 秒置いて 1 回だけ流し直す。2 回続けて失敗すれば job は赤になる(#338)。流し直しは `overwrite: true` なので、`artifact-suffix` を分けずに同じ run で 2 回呼ぶと、後の呼び出しは流し直しで先の artifact を上書きして緑になる。
+
 生成コードを除外するオプションは無い。除外していたリポは、生成コード込みの実測に閾値を合わせ直すこと。
 
 ### python-test
@@ -77,7 +79,7 @@ clean な `pip install -e ".[dev]"` の後に ruff（`check` と `format --check
 | `type-check-mode` | `block` | `block`=型エラーで失敗。`warn`=型エラー（終了コード1）だけ警告＋summary にして緑。設定ミス・クラッシュ・未導入は warn でも失敗 |
 | `runner` | `""` | 共通事項を参照 |
 
-coverage artifact の送信に失敗したら、30 秒置いて 1 回だけ流し直す。2 回続けて失敗すれば job は赤になる(#336)。
+coverage artifact の送信に失敗したら、30 秒置いて 1 回だけ流し直す。2 回続けて失敗すれば job は赤になる(#336, #338)。流し直しは `overwrite: true` なので、`artifact-suffix` を分けずに同じ run で 2 回呼ぶと、後の呼び出しは流し直しで先の artifact を上書きして緑になる。
 
 torch(GPU) / JVM(Spark) など重いランタイム依存を pytest 前に要するリポは、標準の固定ステップに載らないため対象外。
 
@@ -102,6 +104,8 @@ fmt + clippy + test（`run-coverage` で cargo-llvm-cov による coverage gate�
 | `run-clippy` | `true` | `cargo clippy` |
 | `run-tests` | `true` | テスト実行 |
 | `run-coverage` | `true` | `cargo-llvm-cov` で計測・gate（false なら `cargo test` のみ） |
+
+coverage artifact の送信に失敗したら、30 秒置いて 1 回だけ流し直す。2 回続けて失敗すれば job は赤になる(#338)。流し直しは `overwrite: true` なので、`artifact-suffix` を分けずに同じ run で 2 回呼ぶと、後の呼び出しは流し直しで先の artifact を上書きして緑になる。
 
 eBPF / Wasm component 等の特殊ビルドは `test-args` で対象から外し、専用 job で別途担保する。
 `CARGO_HOME` と `RUSTUP_HOME` は job ごとの `RUNNER_TEMP` に分けるため、self-hosted でも `~/.cargo/bin` の権限エラーは起きない。`runner: ubuntu-latest` に逃がす必要は無い。

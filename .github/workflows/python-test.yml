@@ -231,7 +231,8 @@ jobs:
             -v
 
       # CreateArtifact の接続失敗(ETIMEDOUT など)は upload-artifact の中では再試行されないため、
-      # 30 秒置いて 1 回だけ流し直す。2 回続けて失敗したら job は赤になる (#336)
+      # 30 秒置いて 1 回だけ流し直す。2 回続けて失敗したら job は赤になる (#336)。流し直しの overwrite は、
+      # 1 回目がサーバ側に artifact を作った後で失敗した場合の名前の衝突を避けるため (#338)
       - name: Upload coverage
         id: upload-coverage
         if: ${{ always() && inputs.run-tests }}
@@ -253,6 +254,7 @@ jobs:
           name: python-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
           path: ${{ inputs.working-directory }}/coverage.xml
           retention-days: 7
+          overwrite: true
 
       - name: Compute coverage percentage
         id: cov

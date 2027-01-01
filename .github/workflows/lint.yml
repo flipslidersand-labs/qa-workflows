@@ -78,7 +78,7 @@ jobs:
       - name: Type-check step behavior
         run: bash tests/type-check/run.sh
 
-      # python-test.yml の coverage 送信が 1 回だけ流し直す形であること(#336)。pyyaml は上の venv のものを使う。
+      # go/python/rust-test の coverage 送信が 1 回だけ流し直す形であること(#336, #338)。pyyaml は上の venv のものを使う。
       - name: Coverage upload retry wiring
         run: bash tests/coverage-upload/run.sh
 
