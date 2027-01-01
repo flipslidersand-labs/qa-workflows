@@ -26,6 +26,7 @@ jobs:
 - **concurrency**: reusable 側では持たない（caller と group が衝突し得るため）。必要なら caller で
   `concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }` 等を宣言する。
 - **`token` secret**（go-test / python-test / rust-test / node-test）: 未使用・非推奨（互換のため宣言だけ残す。渡しても使われない。削除すると渡している caller が `startup_failure` になり得る）。
+- **coverage artifact の流し直しと上書き**（go-test / python-test / rust-test）: `artifact-suffix` 無しで同じ run から 2 回呼んだときの上書き（各節に記載）に、警告は出さず現状のままにする(#340)。流し直しの step は同名の artifact がどの呼び出しのものかを調べないので、警告を足すと 1 回しか呼ばない caller の流し直しにも出る。避けるには `artifact-suffix` を分ける。
 - **PR coverage comment**（go-test / python-test / rust-test）: composite action `flipslidersand-labs/qa-workflows/.github/actions/coverage-comment@main` が `github.token` で投稿する。
   caller の job に `pull-requests: write` が要る（無いと 403 で step が失敗する。step は `continue-on-error: true` のため job は落ちず、コメントだけ付かない）。
   - **action の変更の検証範囲**: reusable の `uses:` は式を使えず参照先を PR 側に切り替えられないため、action の変更は lint の `tests/coverage-comment/run.sh` が PR 側のファイル（`lib.js` と `action.yml` の `script:`）を、スタブの `github` / `context` で実行して検証する（本文生成・marker 検索・update/create・input→env の配線）。

@@ -2,7 +2,8 @@
 # 言語の理由: 既存の tests/*/run.sh と同じく lint が置くだけで走らせる形にし、YAML を pyyaml で読む。
 # go-test / python-test / rust-test の coverage artifact の送信が、1 回の接続失敗では job を赤にせず、
 # 2 回続けて失敗すれば赤にする形になっていることを検査する (#336, #338)。
-# 流し直しは overwrite: true(1 回目がサーバ側に artifact を作った後で失敗しても名前が衝突しない)。
+# 流し直しに overwrite: true があることも検査する。この検査は YAML の形を読むだけで、流し直しは実行しない。
+# overwrite で 1 回目の失敗の後の名前の衝突(finalize の前後とも)を避けられるかは確かめていない (#340)。
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 D="$ROOT/.github/workflows"
