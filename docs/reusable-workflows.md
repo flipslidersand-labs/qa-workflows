@@ -77,6 +77,8 @@ clean な `pip install -e ".[dev]"` の後に ruff（`check` と `format --check
 | `type-check-mode` | `block` | `block`=型エラーで失敗。`warn`=型エラー（終了コード1）だけ警告＋summary にして緑。設定ミス・クラッシュ・未導入は warn でも失敗 |
 | `runner` | `""` | 共通事項を参照 |
 
+coverage artifact の送信に失敗したら、30 秒置いて 1 回だけ流し直す。2 回続けて失敗すれば job は赤になる(#336)。
+
 torch(GPU) / JVM(Spark) など重いランタイム依存を pytest 前に要するリポは、標準の固定ステップに載らないため対象外。
 
 ### rust-test
