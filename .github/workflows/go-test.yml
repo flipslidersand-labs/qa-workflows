@@ -122,13 +122,29 @@ jobs:
             exit 1
           fi
 
+      # 送信の接続失敗は 30 秒置いて 1 回だけ流し直す(python-test と同じ形。#336, #338)
       - name: Upload coverage
+        id: upload-coverage
+        if: ${{ always() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v7
-        if: always()
         with:
           name: go-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
           path: ${{ inputs.working-directory }}/coverage.out
           retention-days: 7
+
+      - name: Wait before retrying the coverage upload
+        if: ${{ always() && steps.upload-coverage.outcome == 'failure' }}
+        run: sleep 30
+
+      - name: Upload coverage (retry)
+        if: ${{ always() && steps.upload-coverage.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-coverage-${{ github.sha }}${{ inputs.artifact-suffix != '' && format('-{0}', inputs.artifact-suffix) || '' }}
+          path: ${{ inputs.working-directory }}/coverage.out
+          retention-days: 7
+          overwrite: true
 
       - name: PR coverage comment
         if: ${{ always() && github.event_name == 'pull_request' }}

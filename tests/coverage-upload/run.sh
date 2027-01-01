@@ -1,35 +1,46 @@
 #!/usr/bin/env bash
 # 言語の理由: 既存の tests/*/run.sh と同じく lint が置くだけで走らせる形にし、YAML を pyyaml で読む。
-# python-test.yml の coverage artifact の送信が、1 回の接続失敗では job を赤にせず、
-# 2 回続けて失敗すれば赤にする形になっていることを検査する (#336)。
+# go-test / python-test / rust-test の coverage artifact の送信が、1 回の接続失敗では job を赤にせず、
+# 2 回続けて失敗すれば赤にする形になっていることを検査する (#336, #338)。
+# 流し直しは overwrite: true(1 回目がサーバ側に artifact を作った後で失敗しても名前が衝突しない)。
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-W="$ROOT/.github/workflows/python-test.yml"
+D="$ROOT/.github/workflows"
 python3 -c 'import yaml' 2>/dev/null || { echo "FAIL python3 に pyyaml が無い(lint.yml の venv か pip install pyyaml)"; exit 1; }
-python3 -I - "$W" <<'PY'
-import sys, yaml
+python3 -I - "$D/go-test.yml" "$D/python-test.yml" "$D/rust-test.yml" <<'PY'
+import os, sys, yaml
 
-steps = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["jobs"]["test"]["steps"]
 fail = 0
 
 
 def check(name, cond):
     global fail
-    print(("ok   " if cond else "FAIL ") + name)
+    print(("ok   " if cond else "FAIL ") + label + ": " + name)
     fail |= not cond
 
 
-up = [i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
-check("送信の step が 2 つ(本体と流し直し)", len(up) == 2)
-if len(up) == 2:
+for path in sys.argv[1:]:
+    label = os.path.basename(path)
+    steps = yaml.safe_load(open(path, encoding="utf-8"))["jobs"]["test"]["steps"]
+    up = [i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
+    check("送信の step が 2 つ(本体と流し直し)", len(up) == 2)
+    if len(up) != 2:
+        continue
     first, retry = steps[up[0]], steps[up[1]]
     cond = "steps.%s.outcome == 'failure'" % first.get("id")
+    # 本体の if に流し直し用の条件を足した形が、待ちと流し直しの if。
+    base = str(first.get("if", "")).removeprefix("${{").removesuffix("}}").strip()
+    want = "${{ %s && %s }}" % (base, cond)
     check("本体は id を持つ", bool(first.get("id")))
     check("本体の失敗だけでは job を落とさない", first.get("continue-on-error") is True)
-    check("流し直しは本体が失敗したときだけ", cond in str(retry.get("if", "")))
+    check("本体は overwrite しない(同名の呼び出しを黙って上書きしない)", "overwrite" not in first.get("with", {}))
+    check("流し直しは本体が失敗したときだけ", retry.get("if") == want)
     check("流し直しの失敗は job を落とす", "continue-on-error" not in retry)
-    check("流し直しは本体と同じ版・同じ入力", (first.get("uses"), first.get("with")) == (retry.get("uses"), retry.get("with")))
+    check(
+        "流し直しは本体と同じ版・同じ入力 + overwrite",
+        (retry.get("uses"), retry.get("with")) == (first.get("uses"), {**first.get("with", {}), "overwrite": True}),
+    )
     wait = [s for s in steps[up[0] + 1 : up[1]] if "sleep" in str(s.get("run", ""))]
-    check("流し直しの前に、失敗したときだけ待つ", len(wait) == 1 and cond in str(wait[0].get("if", "")))
+    check("流し直しの前に、失敗したときだけ待つ", len(wait) == 1 and wait[0].get("if") == want)
 sys.exit(fail)
 PY
